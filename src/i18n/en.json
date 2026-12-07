@@ -1,0 +1,31 @@
+{
+  "%1 → %2 over %Ln bars": {
+    "one": "%1 → %2 over %Ln bar",
+    "other": "%1 → %2 over %Ln bars"
+  },
+  "%1 → %2, %3 BPM every %Ln bars": {
+    "one": "%1 → %2, %3 BPM every %Ln bar",
+    "other": "%1 → %2, %3 BPM every %Ln bars"
+  },
+  "%1 BPM · %Ln beats per bar": {
+    "one": "%1 BPM · %Ln beat per bar",
+    "other": "%1 BPM · %Ln beats per bar"
+  },
+  "BPM": "BPM",
+  "Bar %1 · Beat %2": "Bar %1 · Beat %2",
+  "Change beats per bar": "Change beats per bar",
+  "Change end tempo": "Change end tempo",
+  "Change ramp length or step size": "Change ramp length or step size",
+  "Change start tempo": "Change start tempo",
+  "Continuous": "Continuous",
+  "Cycle ramp mode": "Cycle ramp mode",
+  "Off": "Off",
+  "Quit": "Quit",
+  "Ramp: %1": "Ramp: %1",
+  "Show or hide the shortcuts": "Show or hide the shortcuts",
+  "Start": "Start",
+  "Start or stop": "Start or stop",
+  "Step": "Step",
+  "Stop": "Stop",
+  "Stopped": "Stopped"
+}

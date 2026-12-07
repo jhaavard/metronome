@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tempo
+Name[da]=Tempo
+Comment=Practice metronome with smooth tempo ramps
+Comment[da]=Øvelsesmetronom med jævne tempoændringer
+Exec=tempo
+Icon=tempo
+Terminal=false
+Categories=AudioVideo;Audio;Music;Utility;
+StartupWMClass=tempo

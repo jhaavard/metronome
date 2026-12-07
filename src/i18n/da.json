@@ -1,0 +1,31 @@
+{
+  "%1 → %2 over %Ln bars": {
+    "one": "%1 → %2 over %Ln takt",
+    "other": "%1 → %2 over %Ln takter"
+  },
+  "%1 → %2, %3 BPM every %Ln bars": {
+    "one": "%1 → %2, %3 BPM hver %Ln takt",
+    "other": "%1 → %2, %3 BPM hver %Ln takter"
+  },
+  "%1 BPM · %Ln beats per bar": {
+    "one": "%1 BPM · %Ln slag pr. takt",
+    "other": "%1 BPM · %Ln slag pr. takt"
+  },
+  "BPM": "BPM",
+  "Bar %1 · Beat %2": "Takt %1 · Slag %2",
+  "Change beats per bar": "Skift slag pr. takt",
+  "Change end tempo": "Skift sluttempo",
+  "Change ramp length or step size": "Skift rampe længde eller trinstørrelse",
+  "Change start tempo": "Skift starttempo",
+  "Continuous": "Kontinuerlig",
+  "Cycle ramp mode": "Skift rampetilstand",
+  "Off": "Fra",
+  "Quit": "Afslut",
+  "Ramp: %1": "Rampe: %1",
+  "Show or hide the shortcuts": "Vis eller skjul genvejene",
+  "Start": "Start",
+  "Start or stop": "Start eller stop",
+  "Step": "Trin",
+  "Stop": "Stop",
+  "Stopped": "Stoppet"
+}
