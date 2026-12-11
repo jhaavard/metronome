@@ -22,7 +22,7 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("tempo");
     app.setOrganizationName("Tempo");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion(QStringLiteral(TEMPO_VERSION));
     QGuiApplication::setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
 
     // Matches the window to tempo.desktop, so the compositor (Wayland app_id)

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(tempo LANGUAGES CXX)
+project(tempo VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -23,6 +23,7 @@ target_compile_options(tempo_core PUBLIC -Wall -Wextra)
 
 add_executable(tempo src/main.cpp src/resources.qrc)
 target_link_libraries(tempo PRIVATE tempo_core)
+target_compile_definitions(tempo PRIVATE TEMPO_VERSION="${PROJECT_VERSION}")
 
 # The tests load the real Main.qml, so they carry the resources too.
 enable_testing()

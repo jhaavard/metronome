@@ -345,6 +345,7 @@ private slots:
             backend.cycleVisualization();
             backend.cycleVisualization();
             backend.toggleCountIn();
+            backend.nudgeVisualOffset(-15);
             backend.savePreset(0);
         }
         Backend backend(settingsFile());
@@ -354,11 +355,28 @@ private slots:
         QCOMPARE(backend.sound(), 1);
         QCOMPARE(backend.visualization(), int(Backend::Ring));
         QVERIFY(backend.countIn());
+        QCOMPARE(backend.visualOffset(), -15);
         backend.toggleAccent(0);
         backend.setSubdivision(1);
         backend.loadPreset(0);
         QCOMPARE(backend.accents(), 0b100);
         QCOMPARE(backend.subdivision(), 2);
+    }
+
+    void aNewBarLengthStartsWithTheNextBar() {
+        RampConfig config;
+        config.startBpm = 60;
+        BeatClock clock(1000, 0);
+        QList<int> beats;
+        for (int tick = 0; tick < 9000; ++tick) {
+            // Down to three beats a bar halfway through the first bar.
+            if (tick == 1500)
+                config.beatsPerBar = 3;
+            if (clock.tick(config) == BeatClock::Beat)
+                beats << clock.beatInBar();
+        }
+        QCOMPARE(beats, (QList<int>{0, 1, 2, 3, 0, 1, 2, 0, 1}));
+        QCOMPARE(clock.bars(), 3);
     }
 
     void countInIsABarBeforeTheRamp() {

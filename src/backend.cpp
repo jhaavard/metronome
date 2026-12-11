@@ -57,6 +57,9 @@ void BeatClock::restart() {
     m_mode = -1;
     m_byTime = false;
     m_started = false;
+    m_beatInBar = 0;
+    m_barLength = 1;
+    m_bars = 0;
 }
 
 BeatClock::Event BeatClock::tick(const RampConfig &config) {
@@ -75,6 +78,13 @@ BeatClock::Event BeatClock::tick(const RampConfig &config) {
     if (m_untilBeat <= 0) {
         ++m_beats;
         event = Beat;
+        if (m_beats == 1 || m_beatInBar + 1 >= m_barLength) {
+            m_beatInBar = 0;
+            m_barLength = std::max(1, config.beatsPerBar);
+            ++m_bars;
+        } else {
+            ++m_beatInBar;
+        }
         if (m_beats - 1 == m_rampStartBeat) {
             m_rampStartTick = m_ticks;
         } else if (config.rampEnd == Backend::Loop && config.mode != Backend::Off && !countingIn()
@@ -176,10 +186,7 @@ public:
     void setSound(int sound) { m_sound.store(sound, std::memory_order_relaxed); }
 
     void startMetronome() {
-        m_beatCount.store(0, std::memory_order_relaxed);
-        m_beatsIntoRamp.store(0, std::memory_order_relaxed);
-        m_secondsIntoRamp.store(0, std::memory_order_relaxed);
-        m_countingIn.store(false, std::memory_order_relaxed);
+        publish({});
         m_generation.fetch_add(1, std::memory_order_acq_rel);
         m_playing.store(true, std::memory_order_release);
     }
@@ -190,10 +197,16 @@ public:
     }
 
     // Where the clicks are, as of the last buffer rendered.
-    int beatCount() const { return m_beatCount.load(std::memory_order_acquire); }
-    int beatsIntoRamp() const { return m_beatsIntoRamp.load(std::memory_order_acquire); }
-    double secondsIntoRamp() const { return m_secondsIntoRamp.load(std::memory_order_acquire); }
-    bool countingIn() const { return m_countingIn.load(std::memory_order_acquire); }
+    ClockPosition position() const {
+        ClockPosition p;
+        p.beats = m_beatCount.load(std::memory_order_acquire);
+        p.beatInBar = m_beatInBar.load(std::memory_order_relaxed);
+        p.bars = m_bars.load(std::memory_order_relaxed);
+        p.beatsIntoRamp = m_beatsIntoRamp.load(std::memory_order_relaxed);
+        p.secondsIntoRamp = m_secondsIntoRamp.load(std::memory_order_relaxed);
+        p.countingIn = m_countingIn.load(std::memory_order_relaxed);
+        return p;
+    }
 
 private:
     RampConfig loadConfig() const {
@@ -235,9 +248,8 @@ private:
         for (qsizetype frame = 0; frame < frameCount; ++frame) {
             const BeatClock::Event event = m_clock.tick(config);
             if (event != BeatClock::None) {
-                const int inBar = (m_clock.beats() - 1) % config.beatsPerBar;
                 m_clickKind = event == BeatClock::Subdivision ? Offbeat
-                            : (config.accents >> inBar) & 1 ? Accent : Normal;
+                            : (config.accents >> m_clock.beatInBar()) & 1 ? Accent : Normal;
                 m_clickPosition = 0;
             }
 
@@ -255,10 +267,16 @@ private:
                 samples[frame * channels + channel] = sample;
         }
 
-        m_beatsIntoRamp.store(m_clock.beatsIntoRamp(), std::memory_order_relaxed);
-        m_secondsIntoRamp.store(m_clock.secondsIntoRamp(), std::memory_order_relaxed);
-        m_countingIn.store(m_clock.countingIn(), std::memory_order_relaxed);
-        m_beatCount.store(m_clock.beats(), std::memory_order_release);
+        publish(m_clock.position());
+    }
+
+    void publish(const ClockPosition &p) {
+        m_beatInBar.store(p.beatInBar, std::memory_order_relaxed);
+        m_bars.store(p.bars, std::memory_order_relaxed);
+        m_beatsIntoRamp.store(p.beatsIntoRamp, std::memory_order_relaxed);
+        m_secondsIntoRamp.store(p.secondsIntoRamp, std::memory_order_relaxed);
+        m_countingIn.store(p.countingIn, std::memory_order_relaxed);
+        m_beatCount.store(p.beats, std::memory_order_release);
     }
 
     template<typename T>
@@ -297,6 +315,8 @@ private:
     std::atomic<bool> m_playing{false};
     std::atomic<int> m_generation{0};
     std::atomic<int> m_beatCount{0};
+    std::atomic<int> m_beatInBar{0};
+    std::atomic<int> m_bars{0};
     std::atomic<int> m_beatsIntoRamp{0};
     std::atomic<double> m_secondsIntoRamp{0};
     std::atomic<bool> m_countingIn{false};
@@ -345,6 +365,7 @@ Backend::Backend(const QString &settingsFile, QObject *parent) : QObject(parent)
     m_sound = std::clamp(current.value(QStringLiteral("sound"), m_sound).toInt(), 0, 1);
     m_visualization = std::clamp(current.value(QStringLiteral("visualization"), m_visualization).toInt(),
                                  int(Balls), int(Pulse));
+    m_visualOffset = std::clamp(current.value(QStringLiteral("visualOffset"), 0).toInt(), -200, 200);
     stored.reset();
 
     m_saveTimer.setSingleShot(true);
@@ -356,11 +377,15 @@ Backend::Backend(const QString &settingsFile, QObject *parent) : QObject(parent)
     connect(&m_timer, &QTimer::timeout, this, &Backend::onTick);
 
     // Offscreen / CI runs have no usable audio device; skip clicks there.
-    m_audioDisabled = qEnvironmentVariable("QT_QPA_PLATFORM") == QLatin1String("offscreen");
+    m_audioOff = qEnvironmentVariable("QT_QPA_PLATFORM") == QLatin1String("offscreen");
 
     // Open the output stream while the app is idle. Starting it on the first
     // beat can take long enough for the click to be lost on some audio servers.
     ensureAudio();
+    if (!m_audioOff) {
+        m_devices = new QMediaDevices(this);
+        connect(m_devices, &QMediaDevices::audioOutputsChanged, this, &Backend::followDefaultOutput);
+    }
     configChanged();
     m_saveTimer.stop();
 }
@@ -428,6 +453,7 @@ void Backend::saveSettings() {
     stored->setValue(QStringLiteral("volume"), m_volume);
     stored->setValue(QStringLiteral("sound"), m_sound);
     stored->setValue(QStringLiteral("visualization"), m_visualization);
+    stored->setValue(QStringLiteral("visualOffset"), m_visualOffset);
     stored->endGroup();
 }
 
@@ -439,7 +465,7 @@ void Backend::configChanged() {
     updateAudioConfig();
     m_saveTimer.start();
     if (!m_playing)
-        showPosition(0, 0, 0, false);
+        showPosition({});
 }
 
 QString Backend::rampModeName() const {
@@ -538,6 +564,16 @@ void Backend::cycleSound() { setSound((m_sound + 1) % 2); }
 void Backend::nudgeSubdivision(int delta) { setSubdivision(m_config.subdivision + delta); }
 void Backend::nudgeSound(int delta) { setSound(((m_sound + delta) % 2 + 2) % 2); }
 void Backend::nudgeVolume(int delta) { setVolume(m_volume + delta); }
+void Backend::nudgeVisualOffset(int delta) { setVisualOffset(m_visualOffset + delta); }
+
+void Backend::setVisualOffset(int ms) {
+    ms = std::clamp(ms, -200, 200);
+    if (m_visualOffset == ms)
+        return;
+    m_visualOffset = ms;
+    emit visualOffsetChanged();
+    m_saveTimer.start();
+}
 
 void Backend::setVolume(int percent) {
     percent = std::clamp(percent, 0, 100);
@@ -660,7 +696,7 @@ void Backend::togglePlay() {
         m_silentClock.restart();
         m_clockTicks = 0;
     }
-    showPosition(0, 0, 0, false);
+    showPosition({});
     emit playingChanged();
     m_timer.start();
 }
@@ -672,20 +708,22 @@ void Backend::stop() {
     if (m_audioSource)
         m_audioSource->stopMetronome();
     m_playing = false;
-    showPosition(0, 0, 0, false);
+    showPosition({});
     emit playingChanged();
 }
 
-// The beat, bar, tempo and ramp progress for a position: beats is how many
-// have sounded (0 before the first).
-void Backend::showPosition(int beats, int beatsIntoRamp, double secondsIntoRamp, bool countingIn) {
+// The beat, bar, tempo and ramp progress for a position.
+void Backend::showPosition(const ClockPosition &p) {
+    const int beats = p.beats;
+    const int beatsIntoRamp = p.beatsIntoRamp;
+    const double secondsIntoRamp = p.secondsIntoRamp;
+    const bool countingIn = p.countingIn;
     if (countingIn != m_countingIn) {
         m_countingIn = countingIn;
         emit countingInChanged();
     }
-    const int index = std::max(0, beats - 1);
-    const int beat = index % m_config.beatsPerBar + 1;
-    const int bar = index / m_config.beatsPerBar + 1;
+    const int beat = p.beatInBar + 1;
+    const int bar = std::max(1, p.bars);
     if (bar != m_bar) {
         m_bar = bar;
         emit barChanged();
@@ -727,21 +765,20 @@ void Backend::onTick() {
         return;
     if (m_audioSource) {
         const qint64 now = m_clock.elapsed();
-        m_rendered.append({now, m_audioSource->beatCount(), m_audioSource->beatsIntoRamp(),
-                           m_audioSource->secondsIntoRamp(), m_audioSource->countingIn()});
+        m_rendered.append({now, m_audioSource->position()});
+        const qint64 delay = std::clamp<qint64>(m_latencyMs + m_visualOffset, 0, 600);
         qsizetype heard = -1;
-        while (heard + 1 < m_rendered.size() && m_rendered[heard + 1].at <= now - m_latencyMs)
+        while (heard + 1 < m_rendered.size() && m_rendered[heard + 1].at <= now - delay)
             ++heard;
         if (heard >= 0) {
-            const Position position = m_rendered[heard];
+            const ClockPosition position = m_rendered[heard].position;
             m_rendered.remove(0, heard);
-            showPosition(position.beats, position.beatsIntoRamp, position.secondsIntoRamp, position.countingIn);
+            showPosition(position);
         }
     } else {
         for (const qint64 now = m_clock.elapsed(); m_clockTicks < now; ++m_clockTicks)
             m_silentClock.tick(m_config);
-        showPosition(m_silentClock.beats(), m_silentClock.beatsIntoRamp(), m_silentClock.secondsIntoRamp(),
-                     m_silentClock.countingIn());
+        showPosition(m_silentClock.position());
     }
     if (m_stopAtEnd) {
         m_stopAtEnd = false;
@@ -754,41 +791,95 @@ void Backend::updateAudioConfig() {
         m_audioSource->setConfig(m_config);
 }
 
-void Backend::ensureAudio() {
-    if (m_audioReady || m_audioDisabled)
+void Backend::setAudioFailed(bool failed) {
+    if (m_audioFailed == failed)
         return;
+    m_audioFailed = failed;
+    emit audioFailedChanged();
+}
 
-    const QAudioDevice device = QMediaDevices::defaultAudioOutput();
-    // Use the output's native format to avoid format rejection or conversion
-    // delays when PipeWire selects a different device or profile.
-    m_format = device.isNull() ? QAudioFormat() : device.preferredFormat();
-    switch (m_format.sampleFormat()) {
+// Opens the output once, while idle; and again if it failed, in case a
+// device has come since.
+void Backend::ensureAudio() {
+    if (!m_sink && !m_audioOff)
+        openAudio();
+}
+
+static bool canRender(const QAudioFormat &format) {
+    switch (format.sampleFormat()) {
     case QAudioFormat::UInt8:
     case QAudioFormat::Int16:
     case QAudioFormat::Int32:
     case QAudioFormat::Float:
-        break;
+        return true;
     default:
-        m_audioDisabled = m_audioFailed = true;
+        return false;
+    }
+}
+
+// Starts the clicks on the default output. An existing generator is kept, so
+// clicks that are playing carry on where they were.
+void Backend::openAudio() {
+    const QAudioDevice device = QMediaDevices::defaultAudioOutput();
+    // Use the output's native format to avoid format rejection or conversion
+    // delays when PipeWire selects a different device or profile.
+    const QAudioFormat format = device.isNull() ? QAudioFormat() : device.preferredFormat();
+    if (!canRender(format)) {
+        setAudioFailed(true);
         return;
     }
+    if (m_audioSource && format != m_format)
+        m_audioSource.reset();
+    m_format = format;
+    m_deviceId = device.id();
 
     m_sink = new QAudioSink(device, m_format, this);
     m_sink->setVolume(QtAudio::convertVolume(m_volume / 100.0, QtAudio::LogarithmicVolumeScale,
                                              QtAudio::LinearVolumeScale));
-    m_audioSource = std::make_unique<ClickAudioGenerator>(m_format);
-    m_audioSource->setConfig(m_config);
-    m_audioSource->setSound(m_sound);
+    if (!m_audioSource) {
+        m_audioSource = std::make_unique<ClickAudioGenerator>(m_format);
+        m_audioSource->setConfig(m_config);
+        m_audioSource->setSound(m_sound);
+    }
     // The callback emits a continuous sample stream (silence between clicks),
     // and schedules each onset against the audio device's sample clock.
     if (!m_audioSource->start(m_sink)) {
-        m_sink->deleteLater();
-        m_sink = nullptr;
+        closeAudio();
         m_audioSource.reset();
-        m_audioDisabled = m_audioFailed = true;
+        setAudioFailed(true);
         return;
     }
-    m_audioReady = true;
+    setAudioFailed(false);
     // What the output holds before it is heard.
     m_latencyMs = std::clamp<qint64>(m_format.durationForBytes(m_sink->bufferSize()) / 1000, 0, 400);
+}
+
+void Backend::closeAudio() {
+    if (!m_sink)
+        return;
+    // The callback uses the generator, so it stops before anything else goes.
+    m_sink->stop();
+    m_sink->deleteLater();
+    m_sink = nullptr;
+    m_deviceId.clear();
+}
+
+// Headphones plugged in, or another output chosen: the clicks move to the
+// new default. In the same format they carry on; otherwise playing starts
+// again on the new output.
+void Backend::followDefaultOutput() {
+    const QAudioDevice device = QMediaDevices::defaultAudioOutput();
+    if (m_sink && device.id() == m_deviceId)
+        return;
+    const bool seamless = m_sink && m_audioSource && !device.isNull() && device.preferredFormat() == m_format;
+    const bool wasPlaying = m_playing;
+    if (!seamless)
+        stop();
+    closeAudio();
+    if (!seamless)
+        m_audioSource.reset();
+    openAudio();
+    if (wasPlaying && !seamless)
+        togglePlay();
+    m_rendered.clear();
 }

@@ -2,6 +2,7 @@
 
 #include <QAudioFormat>
 #include <QAudioSink>
+#include <QByteArray>
 #include <QElapsedTimer>
 #include <QObject>
 #include <QVariantMap>
@@ -11,6 +12,7 @@
 #include <memory>
 
 class ClickAudioGenerator;
+class QMediaDevices;
 class QSettings;
 
 // Everything the tempo depends on. Ramp modes are Backend::RampMode values.
@@ -43,10 +45,22 @@ struct RampProgress {
 };
 RampProgress rampProgress(const RampConfig &config, int beatsIn, double secondsIn);
 
+// Where the clicks are: beats is how many have sounded (0 before the first),
+// bars how many bars have begun.
+struct ClockPosition {
+    int beats = 0;
+    int beatInBar = 0; // from 0
+    int bars = 0;
+    int beatsIntoRamp = 0;
+    double secondsIntoRamp = 0;
+    bool countingIn = false;
+};
+
 // Counts ticks at a fixed rate (audio frames, or milliseconds when there is
 // no audio) and says on which tick each beat starts, following the ramp.
 // Switching the mode, or between bars and time, starts the ramp again from
-// the next beat, so the tempo never jumps.
+// the next beat, so the tempo never jumps. A new number of beats per bar
+// starts with the next bar.
 class BeatClock {
 public:
     BeatClock(int rate, qint64 leadInTicks) : m_rate(rate), m_leadIn(leadInTicks) { restart(); }
@@ -61,6 +75,11 @@ public:
     }
     // Still in the bar before the ramp starts.
     bool countingIn() const { return m_beats - 1 < m_rampStartBeat; }
+    int beatInBar() const { return m_beatInBar; }
+    int bars() const { return m_bars; }
+    ClockPosition position() const {
+        return {m_beats, m_beatInBar, m_bars, beatsIntoRamp(), secondsIntoRamp(), countingIn()};
+    }
 
 private:
     int m_rate;
@@ -76,6 +95,9 @@ private:
     int m_mode = -1;
     bool m_byTime = false;
     bool m_started = false;
+    int m_beatInBar = 0;
+    int m_barLength = 1;
+    int m_bars = 0;
 };
 
 class Backend : public QObject {
@@ -106,7 +128,8 @@ class Backend : public QObject {
     Q_PROPERTY(QString rampModeName READ rampModeName NOTIFY rampModeChanged)
     Q_PROPERTY(bool glass READ glass NOTIFY glassChanged)
     Q_PROPERTY(int visualization READ visualization NOTIFY visualizationChanged)
-    Q_PROPERTY(bool audioFailed READ audioFailed CONSTANT)
+    Q_PROPERTY(bool audioFailed READ audioFailed NOTIFY audioFailedChanged)
+    Q_PROPERTY(int visualOffset READ visualOffset NOTIFY visualOffsetChanged)
     Q_PROPERTY(int rampEnd READ rampEnd NOTIFY rampEndChanged)
     Q_PROPERTY(bool countIn READ countIn NOTIFY countInChanged)
     Q_PROPERTY(bool countingIn READ countingIn NOTIFY countingInChanged)
@@ -156,6 +179,8 @@ public:
     int rampEnd() const { return m_config.rampEnd; }
     bool countIn() const { return m_config.countIn; }
     bool countingIn() const { return m_countingIn; }
+    // Milliseconds the beats on screen are moved against the clicks: positive later.
+    int visualOffset() const { return m_visualOffset; }
     int presetRevision() const { return m_presetRevision; }
     int configRevision() const { return m_configRevision; }
     const RampConfig &config() const { return m_config; }
@@ -174,6 +199,7 @@ public:
     void setSound(int sound);
     void setRampEnd(int end);
     void setCountIn(bool countIn);
+    void setVisualOffset(int ms);
 
     Q_INVOKABLE void togglePlay();
     Q_INVOKABLE void stop();
@@ -201,6 +227,7 @@ public:
     Q_INVOKABLE void nudgeSound(int delta);
     Q_INVOKABLE void cycleSound();
     Q_INVOKABLE void nudgeVolume(int delta);
+    Q_INVOKABLE void nudgeVisualOffset(int delta);
     Q_INVOKABLE QVariantMap preset(int slot) const;
     Q_INVOKABLE void savePreset(int slot);
     // Whether the settings now are the ones this slot holds.
@@ -239,6 +266,8 @@ signals:
     // A tap of the tempo, and how many in a row so far.
     void tapped(int count);
     void configRevisionChanged();
+    void audioFailedChanged();
+    void visualOffsetChanged();
 
 private:
     std::unique_ptr<QSettings> settings() const;
@@ -247,10 +276,14 @@ private:
     void saveSettings();
     void setRampByTime(bool byTime);
     void configChanged();
-    void showPosition(int beats, int beatsIntoRamp, double secondsIntoRamp, bool countingIn);
+    void showPosition(const ClockPosition &position);
     void onTick();
     void updateAudioConfig();
     void ensureAudio();
+    void openAudio();
+    void closeAudio();
+    void followDefaultOutput();
+    void setAudioFailed(bool failed);
 
     QString m_settingsFile;
     RampConfig m_config;
@@ -277,15 +310,13 @@ private:
 
     // What the clicks have reached, as rendered: shown once the output has
     // played it, m_latencyMs later, so the beats on screen land with the sound.
-    struct Position {
+    struct Rendered {
         qint64 at;
-        int beats;
-        int beatsIntoRamp;
-        double secondsIntoRamp;
-        bool countingIn;
+        ClockPosition position;
     };
-    QList<Position> m_rendered;
+    QList<Rendered> m_rendered;
     qint64 m_latencyMs = 0;
+    int m_visualOffset = 0;
 
     QTimer m_timer;
     QTimer m_saveTimer;
@@ -295,10 +326,12 @@ private:
     qint64 m_clockTicks = 0;
     BeatClock m_silentClock{1000, 0};
 
+    // The clicks go to the default output, and move when it changes.
     QAudioFormat m_format;
+    QByteArray m_deviceId;
     QAudioSink *m_sink = nullptr;
+    QMediaDevices *m_devices = nullptr;
     std::unique_ptr<ClickAudioGenerator> m_audioSource;
-    bool m_audioReady = false;
-    bool m_audioDisabled = false;
+    bool m_audioOff = false;
     bool m_audioFailed = false;
 };

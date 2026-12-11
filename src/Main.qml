@@ -187,6 +187,11 @@ ApplicationWindow {
         }
         function onSubdivisionChanged() { win.notify(win.subdivisionNames[backend.subdivision - 1]) }
         function onCountInChanged() { win.notify(backend.countIn ? qsTr("Count-in on") : qsTr("Count-in off")) }
+        function onVisualOffsetChanged() {
+            const ms = backend.visualOffset
+            win.notify(ms === 0 ? qsTr("Beats in time with the clicks")
+                       : ms > 0 ? qsTr("Beats %1 ms later").arg(ms) : qsTr("Beats %1 ms earlier").arg(-ms))
+        }
         function onTapped(count) { win.notify(qsTr("Tap %1").arg(count)) }
         function onRampFinished() { win.notify(qsTr("Reached %1 BPM").arg(backend.endBpm)) }
     }
@@ -235,6 +240,8 @@ ApplicationWindow {
     Shortcut { sequence: "PgDown"; onActivated: backend.nudgeEndBpm(-1) }
     Shortcut { sequence: "Shift+PgUp"; onActivated: backend.nudgeEndBpm(5) }
     Shortcut { sequence: "Shift+PgDown"; onActivated: backend.nudgeEndBpm(-5) }
+    Shortcut { sequence: "Ctrl+Left"; onActivated: backend.nudgeVisualOffset(-5) }
+    Shortcut { sequence: "Ctrl+Right"; onActivated: backend.nudgeVisualOffset(5) }
     Shortcut { sequence: "Left"; onActivated: backend.nudgeBeatsPerBar(-1) }
     Shortcut { sequence: "Right"; onActivated: backend.nudgeBeatsPerBar(1) }
     Shortcut { sequence: ","; onActivated: win.nudgeRampLength(-1, false) }
@@ -1235,7 +1242,7 @@ ApplicationWindow {
                 Layout.preferredHeight: 20 * win.textZoom
                 spacing: 8
                 Label {
-                    Layout.preferredWidth: 36 * win.textZoom
+                    Layout.preferredWidth: 46 * win.textZoom
                     text: modelData[0]
                     color: theme.foreground
                     opacity: win.inkHigh
@@ -1434,6 +1441,7 @@ ApplicationWindow {
                             ["V", qsTr("Visualization")],
                             ["G", qsTr("Glass")],
                             ["F", qsTr("Full screen")],
+                            ["Ctrl←→", qsTr("Beats earlier / later")],
                             ["Q", qsTr("Quit")]
                         ]
                     }

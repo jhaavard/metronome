@@ -38,10 +38,11 @@ The beats can be drawn four ways: **Balls** bounce as their beat sounds; a **Pen
 | P | Show or hide presets (1–5 loads a slot, Ctrl+1–5 saves to it, while they are open) |
 | G | Toggle glass background |
 | F | Toggle full screen |
+| Ctrl+← → | Move the beats on screen 5 ms earlier or later, if they look off from the clicks |
 | H | Show or hide the shortcuts |
 | Q | Quit |
 
-Your settings are kept between runs, and presets also keep the accents, clicks per beat, ramp end and count-in. The beats on screen wait for the audio output's buffer, so they land with the click you hear. Without a working audio output, the beats still show and the window says *No audio output*.
+Your settings are kept between runs, and presets also keep the accents, clicks per beat, ramp end and count-in. The beats on screen wait for the audio output's buffer, so they land with the click you hear; if they still look early or late on your system, Ctrl+← → moves them. The clicks follow the default output, so plugging in headphones or choosing another output moves them there. Without a working audio output, the beats still show and the window says *No audio output*.
 
 ## Build
 
