@@ -146,9 +146,14 @@ ApplicationWindow {
             return 1 - backend.rampFraction
         return Math.max(0, Math.min(1, (backend.bpm - backend.startBpm) / span))
     }
-    readonly property var subdivisionNames: [qsTr("Quarter notes"), qsTr("Eighth notes"), qsTr("Eighth-note triplets"),
-                                             qsTr("Sixteenth notes"), qsTr("Sixteenth-note quintuplets"),
-                                             qsTr("Sixteenth-note sextuplets")]
+    readonly property var subdivisionNames: backend.noteValue === 8
+        ? [qsTr("Eighth notes"), qsTr("Sixteenth notes"), qsTr("Sixteenth-note triplets"),
+           qsTr("Thirty-second notes"), qsTr("Thirty-second-note quintuplets"), qsTr("Thirty-second-note sextuplets")]
+        : [qsTr("Quarter notes"), qsTr("Eighth notes"), qsTr("Eighth-note triplets"),
+           qsTr("Sixteenth notes"), qsTr("Sixteenth-note quintuplets"), qsTr("Sixteenth-note sextuplets")]
+    // A bar of eighths that can be grouped more than one way.
+    readonly property bool grouped: backend.groupings.length > 1
+    function groupStart(index) { return index > 0 && ((backend.groupStarts >> index) & 1) }
     readonly property string soundName: [qsTr("Beep"), qsTr("Wood")][backend.sound]
 
     // , and . change how long the ramp runs (or how often it steps); Shift
@@ -232,6 +237,8 @@ ApplicationWindow {
     Shortcut { sequence: "E"; onActivated: backend.cycleRampEnd() }
     Shortcut { sequence: "C"; onActivated: backend.toggleCountIn() }
     Shortcut { sequence: "M"; onActivated: backend.toggleMute() }
+    Shortcut { sequence: "N"; onActivated: backend.toggleNoteValue() }
+    Shortcut { sequence: "B"; onActivated: backend.cycleGrouping() }
     Shortcut { sequence: "Shift+M"; onActivated: backend.cycleGap() }
     Shortcut { sequence: "G"; onActivated: backend.toggleGlass() }
     Shortcut { sequence: "S"; onActivated: backend.cycleSound() }
@@ -363,10 +370,12 @@ ApplicationWindow {
                 required property int index
                 readonly property bool accented: (backend.accents >> index) & 1
                 readonly property bool silent: (backend.silentBeats >> index) & 1
-                width: 12 * win.zoom
-                height: width
+                readonly property real lead: win.groupStart(index) ? 6 * win.zoom : 0
+                width: 12 * win.zoom + lead
+                height: 12 * win.zoom
                 Rectangle {
-                    anchors.centerIn: parent
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: dot.lead + (12 * win.zoom - width) / 2
                     width: (dot.accented ? 9 : 6) * win.zoom
                     height: width
                     radius: width / 2
@@ -418,18 +427,22 @@ ApplicationWindow {
     // A beat divided into notes, drawn as they are written: a quarter note;
     // eighths on one beam; sixteenths on two; and a tuplet's number over its
     // beam (an eighth-note triplet, a sixteenth-note quintuplet or sextuplet).
+    // In a bar of eighths, every note is one value shorter, and a lone note
+    // has a flag.
     component Rhythm: Icon {
         id: rhythm
         property int notes: 1
+        property int value: 4
         property real size: 20
         // Drawn on a grid 24 units tall, a note every 9 units.
         readonly property real k: size / 24
-        width: (7.6 + (notes - 1) * 9) * k
+        width: (7.6 + (notes - 1) * 9 + (notes === 1 && value === 8 ? 4.5 : 0)) * k
         height: size
         onNotesChanged: requestPaint()
+        onValueChanged: requestPaint()
         draw: context => {
             const n = rhythm.notes
-            const beams = n === 1 ? 0 : n === 2 || n === 3 ? 1 : 2
+            const beams = (n === 1 ? 0 : n === 2 || n === 3 ? 1 : 2) + (rhythm.value === 8 ? 1 : 0)
             const tuplet = n === 3 || n === 5 || n === 6 ? n : 0
             const stemTop = 8
             const headY = 20.4
@@ -454,8 +467,18 @@ ApplicationWindow {
                 context.lineTo(stemX(i), stemTop)
                 context.stroke()
             }
-            for (let b = 0; b < beams; ++b)
-                context.fillRect(stemX(0) - 0.55, stemTop + b * 3.4, stemX(n - 1) - stemX(0) + 1.1, 2.2)
+            for (let b = 0; b < beams; ++b) {
+                if (n > 1) {
+                    context.fillRect(stemX(0) - 0.55, stemTop + b * 3.4, stemX(n - 1) - stemX(0) + 1.1, 2.2)
+                    continue
+                }
+                const y = stemTop + b * 3.4
+                context.lineWidth = 1.5
+                context.beginPath()
+                context.moveTo(stemX(0), y)
+                context.bezierCurveTo(stemX(0) + 0.6, y + 3, stemX(0) + 5, y + 4, stemX(0) + 3.6, y + 9)
+                context.stroke()
+            }
             if (tuplet) {
                 context.font = "bold 7px sans-serif"
                 context.textAlign = "center"
@@ -589,10 +612,11 @@ ApplicationWindow {
                 spacing: 0
                 opacity: win.chromeOpacity
 
+                // Click for quarters or eighths, scroll for the beats.
                 SettingItem {
                     objectName: "beatsPerBar"
-                    text: backend.beatsPerBar + "/4"
-                    onActivated: backend.nudgeBeatsPerBar(backend.beatsPerBar >= 12 ? -11 : 1)
+                    text: backend.beatsPerBar + "/" + backend.noteValue
+                    onActivated: backend.toggleNoteValue()
                     onStepped: (steps, big) => backend.nudgeBeatsPerBar(steps)
                 }
                 Separator {}
@@ -609,6 +633,7 @@ ApplicationWindow {
                     Rhythm {
                         id: rhythm
                         notes: backend.subdivision
+                        value: backend.noteValue
                         size: win.textM * 2.2
                     }
                     WheelArea {
@@ -645,10 +670,19 @@ ApplicationWindow {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.fillWidth: false
                 Layout.topMargin: -4
-                visible: backend.countIn || backend.gapMute > 0
+                visible: win.grouped || backend.countIn || backend.gapMute > 0
                 spacing: 0
                 opacity: win.chromeOpacity
 
+                // How the eighths group: click for the next way.
+                SettingItem {
+                    objectName: "groupingSetting"
+                    visible: win.grouped
+                    text: backend.grouping
+                    onActivated: backend.cycleGrouping()
+                    onStepped: (steps, big) => backend.cycleGrouping()
+                }
+                Separator { visible: win.grouped && (backend.countIn || backend.gapMute > 0) }
                 SettingItem {
                     visible: backend.countIn
                     text: qsTr("count-in")
@@ -910,23 +944,26 @@ ApplicationWindow {
                         readonly property bool silent: (backend.silentBeats >> index) & 1
                         property real arcHeight: 0
                         readonly property int riseMs: Math.round(beatVisualization.beatMs * 0.32)
-                        width: (backend.beatsPerBar > 8 ? 17 : 24) * win.zoom
+                        // More room before each group of eighths.
+                        readonly property real lead: win.groupStart(index) ? 8 * win.zoom : 0
+                        readonly property real slot: (backend.beatsPerBar > 8 ? 17 : 24) * win.zoom
+                        width: slot + lead
                         height: ballRow.height
 
                         Rectangle {
                             width: 1
                             y: ball.y + ball.height
                             height: Math.max(0, bounceBall.height - y)
-                            x: (bounceBall.width - width) / 2
+                            x: bounceBall.lead + (bounceBall.slot - width) / 2
                             color: bounceBall.accented ? theme.accent : theme.foreground
                             opacity: bounceBall.arcHeight * 0.42
                         }
 
                         Rectangle {
                             id: ball
-                            width: Math.min(bounceBall.width, (bounceBall.accented ? 18 : 14) * win.zoom)
+                            width: Math.min(bounceBall.slot, (bounceBall.accented ? 18 : 14) * win.zoom)
                             height: width
-                            x: (bounceBall.width - width) / 2
+                            x: bounceBall.lead + (bounceBall.slot - width) / 2
                             y: bounceBall.height - height - bounceBall.arcHeight * (bounceBall.accented ? 80 : 34) * win.zoom
                             radius: width / 2
                             color: bounceBall.silent ? "transparent" : bounceBall.accented ? theme.accent : theme.foreground
@@ -1505,6 +1542,8 @@ ApplicationWindow {
                         ["↑ ↓", qsTr("Start tempo")],
                         ["Pg↑↓", qsTr("End tempo")],
                         ["← →", qsTr("Beats per bar")],
+                        ["N", qsTr("Quarters / eighths")],
+                        ["B", qsTr("Grouping")],
                         ["R", qsTr("Mode")],
                         ["T", qsTr("Bars / time")],
                         [", .", qsTr("Ramp length")],

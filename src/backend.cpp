@@ -9,6 +9,37 @@
 #include <cmath>
 #include <type_traits>
 
+static void composeGroups(int left, QList<int> &groups, QList<QList<int>> &out) {
+    if (left == 0) {
+        out << groups;
+        return;
+    }
+    for (const int part : {3, 2}) {
+        if (part > left)
+            continue;
+        groups << part;
+        composeGroups(left - part, groups, out);
+        groups.removeLast();
+    }
+}
+
+QStringList groupingsFor(int beats) {
+    if (beats < 2)
+        return {};
+    QList<QList<int>> all;
+    QList<int> groups;
+    composeGroups(beats, groups, all);
+    std::stable_sort(all.begin(), all.end(), [](const QList<int> &a, const QList<int> &b) { return a.size() < b.size(); });
+    QStringList names;
+    for (const QList<int> &grouping : all) {
+        QStringList parts;
+        for (const int part : grouping)
+            parts << QString::number(part);
+        names << parts.join(QLatin1Char('+'));
+    }
+    return names;
+}
+
 double tempoAt(const RampConfig &c, int beatsIn, double secondsIn) {
     beatsIn = std::max(0, beatsIn);
     secondsIn = std::max(0.0, secondsIn);
@@ -360,7 +391,7 @@ namespace {
 const QStringList &configKeys() {
     static const QStringList keys{"startBpm", "endBpm", "beatsPerBar", "rampMode", "rampByTime", "rampBars",
                                   "rampSeconds", "stepSeconds", "stepBpm", "barsPerStep", "subdivision",
-                                  "accents", "rampEnd", "countIn", "silentBeats", "gapPlay", "gapMute"};
+                                  "accents", "rampEnd", "countIn", "silentBeats", "gapPlay", "gapMute", "noteValue", "grouping"};
     return keys;
 }
 
@@ -452,6 +483,8 @@ QVariantMap Backend::settingsMap() const {
         {QStringLiteral("silentBeats"), m_config.silentBeats},
         {QStringLiteral("gapPlay"), m_config.gapPlay},
         {QStringLiteral("gapMute"), m_config.gapMute},
+        {QStringLiteral("noteValue"), m_noteValue},
+        {QStringLiteral("grouping"), m_grouping},
     };
 }
 
@@ -462,6 +495,9 @@ void Backend::applySettings(const QVariantMap &values) {
     setStartBpm(get("startBpm", m_config.startBpm));
     setEndBpm(get("endBpm", m_config.endBpm));
     setBeatsPerBar(get("beatsPerBar", m_config.beatsPerBar));
+    // The meter before the accents, which it would otherwise set.
+    setNoteValue(get("noteValue", m_noteValue));
+    setGrouping(values.value(QStringLiteral("grouping"), m_grouping).toString());
     setRampBars(get("rampBars", m_config.rampBars));
     setRampSeconds(get("rampSeconds", m_config.rampSeconds));
     setStepSeconds(get("stepSeconds", m_config.stepSeconds));
@@ -534,7 +570,6 @@ QString Backend::stepTimeLabel() const { return minutesAndSeconds(m_config.stepS
 
 TEMPO_SETTER(setStartBpm, startBpm, 30, 300, startBpmChanged)
 TEMPO_SETTER(setEndBpm, endBpm, 30, 300, endBpmChanged)
-TEMPO_SETTER(setBeatsPerBar, beatsPerBar, 1, 12, beatsPerBarChanged)
 TEMPO_SETTER(setRampBars, rampBars, 1, 256, rampBarsChanged)
 TEMPO_SETTER(setRampSeconds, rampSeconds, 15, 60 * 60, rampSecondsChanged)
 TEMPO_SETTER(setStepSeconds, stepSeconds, 1, 60 * 60, stepSecondsChanged)
@@ -544,6 +579,69 @@ TEMPO_SETTER(setSubdivision, subdivision, 1, 6, subdivisionChanged)
 TEMPO_SETTER(setAccents, accents, 0, (1 << 12) - 1, accentsChanged)
 TEMPO_SETTER(setSilentBeats, silentBeats, 0, (1 << 12) - 1, accentsChanged)
 #undef TEMPO_SETTER
+
+void Backend::setBeatsPerBar(int beats) {
+    beats = std::clamp(beats, 1, 12);
+    if (m_config.beatsPerBar == beats)
+        return;
+    m_config.beatsPerBar = beats;
+    emit beatsPerBarChanged();
+    emit meterChanged();
+    // In eighths, a new length is grouped afresh.
+    if (m_noteValue == 8)
+        setGrouping({});
+    configChanged();
+}
+
+int Backend::groupStarts() const {
+    if (m_grouping.isEmpty())
+        return 1;
+    int mask = 0;
+    int beat = 0;
+    for (const QString &part : m_grouping.split(QLatin1Char('+'))) {
+        mask |= 1 << beat;
+        beat += part.toInt();
+    }
+    return mask;
+}
+
+void Backend::setNoteValue(int value) {
+    value = value == 8 ? 8 : 4;
+    if (m_noteValue == value)
+        return;
+    m_noteValue = value;
+    if (value == 8) {
+        m_grouping.clear();
+        setGrouping({});
+    } else {
+        m_grouping.clear();
+        setAccents(1);
+    }
+    emit meterChanged();
+    configChanged();
+}
+
+// An unknown grouping, or none, is the first there is. Each group's first beat
+// is accented.
+void Backend::setGrouping(const QString &grouping) {
+    const QStringList all = groupings();
+    const QString next = all.contains(grouping) ? grouping : all.value(0);
+    if (m_grouping == next)
+        return;
+    m_grouping = next;
+    setAccents(groupStarts());
+    setSilentBeats(m_config.silentBeats & ~groupStarts());
+    emit meterChanged();
+    configChanged();
+}
+
+void Backend::toggleNoteValue() { setNoteValue(m_noteValue == 8 ? 4 : 8); }
+
+void Backend::cycleGrouping() {
+    const QStringList all = groupings();
+    if (all.size() > 1)
+        setGrouping(all.value((all.indexOf(m_grouping) + 1) % all.size()));
+}
 
 void Backend::setRampMode(int mode) {
     mode = std::clamp(mode, int(Off), int(Step));

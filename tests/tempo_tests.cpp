@@ -393,6 +393,37 @@ private slots:
         QCOMPARE(silent, (QList<bool>{false, false, false, true, false, false, true}));
     }
 
+    void eighthsComeInGroups() {
+        QCOMPARE(groupingsFor(7), (QStringList{"3+2+2", "2+3+2", "2+2+3"}));
+        QCOMPARE(groupingsFor(6), (QStringList{"3+3", "2+2+2"}));
+        QCOMPARE(groupingsFor(12).first(), QString("3+3+3+3"));
+        {
+            Backend backend(settingsFile());
+            backend.setBeatsPerBar(7);
+            backend.toggleNoteValue();
+            QCOMPARE(backend.noteValue(), 8);
+            QCOMPARE(backend.grouping(), QString("3+2+2"));
+            QCOMPARE(backend.accents(), 0b0101001);
+            backend.cycleGrouping();
+            QCOMPARE(backend.grouping(), QString("2+3+2"));
+            QCOMPARE(backend.accents(), 0b0100101);
+            // A new length is grouped afresh.
+            backend.setBeatsPerBar(5);
+            QCOMPARE(backend.grouping(), QString("3+2"));
+            backend.cycleGrouping();
+            backend.savePreset(0);
+            backend.toggleNoteValue();
+            QCOMPARE(backend.grouping(), QString());
+            QCOMPARE(backend.accents(), 1);
+            backend.loadPreset(0);
+            QCOMPARE(backend.grouping(), QString("2+3"));
+        }
+        Backend backend(settingsFile());
+        QCOMPARE(backend.noteValue(), 8);
+        QCOMPARE(backend.grouping(), QString("2+3"));
+        QCOMPARE(backend.accents(), 0b00101);
+    }
+
     void gapCycles() {
         Backend backend(settingsFile());
         QList<int> play;

@@ -37,6 +37,10 @@ struct RampConfig {
     int gapMute = 0;
 };
 
+// The ways to group n eighths into twos and threes, fewest groups first, as
+// text like "3+2+2". Empty below two.
+QStringList groupingsFor(int beats);
+
 // The tempo beatsIn beats and secondsIn seconds after the ramp began. The
 // clicks, the number on screen and the tests all use this one function.
 double tempoAt(const RampConfig &config, int beatsIn, double secondsIn);
@@ -115,6 +119,10 @@ class Backend : public QObject {
     Q_PROPERTY(int startBpm READ startBpm WRITE setStartBpm NOTIFY startBpmChanged)
     Q_PROPERTY(int endBpm READ endBpm WRITE setEndBpm NOTIFY endBpmChanged)
     Q_PROPERTY(int beatsPerBar READ beatsPerBar WRITE setBeatsPerBar NOTIFY beatsPerBarChanged)
+    Q_PROPERTY(int noteValue READ noteValue NOTIFY meterChanged)
+    Q_PROPERTY(QString grouping READ grouping NOTIFY meterChanged)
+    Q_PROPERTY(QStringList groupings READ groupings NOTIFY meterChanged)
+    Q_PROPERTY(int groupStarts READ groupStarts NOTIFY meterChanged)
     Q_PROPERTY(int beat READ beat NOTIFY beatChanged)
     Q_PROPERTY(int bar READ bar NOTIFY barChanged)
     Q_PROPERTY(int rampMode READ rampMode NOTIFY rampModeChanged)
@@ -164,6 +172,13 @@ public:
     int startBpm() const { return m_config.startBpm; }
     int endBpm() const { return m_config.endBpm; }
     int beatsPerBar() const { return m_config.beatsPerBar; }
+    // A bar of quarters (4) or of eighths (8); in eighths, the beats come in
+    // groups of two and three, and the tempo counts eighths.
+    int noteValue() const { return m_noteValue; }
+    QString grouping() const { return m_grouping; }
+    QStringList groupings() const { return m_noteValue == 8 ? groupingsFor(m_config.beatsPerBar) : QStringList(); }
+    // Bit i set: a group starts on beat i+1.
+    int groupStarts() const;
     int beat() const { return m_beat; }
     int bar() const { return m_bar; }
     int rampMode() const { return m_config.mode; }
@@ -214,6 +229,8 @@ public:
     void setSubdivision(int clicks);
     void setAccents(int mask);
     void setSilentBeats(int mask);
+    void setNoteValue(int value);
+    void setGrouping(const QString &grouping);
     void setGap(int play, int mute);
     void setMuted(bool muted);
     void setVolume(int percent);
@@ -244,6 +261,8 @@ public:
     void tapAt(qint64 ms);
     // A beat goes normal → accented → silent → normal.
     Q_INVOKABLE void cycleBeat(int beatIndex);
+    Q_INVOKABLE void toggleNoteValue();
+    Q_INVOKABLE void cycleGrouping();
     Q_INVOKABLE void cycleGap();
     Q_INVOKABLE void nudgeGapMute(int delta);
     Q_INVOKABLE void toggleMute();
@@ -293,6 +312,7 @@ signals:
     void configRevisionChanged();
     void audioFailedChanged();
     void gapChanged();
+    void meterChanged();
     void silentBarChanged();
     void mutedChanged();
     void visualOffsetChanged();
@@ -326,6 +346,8 @@ private:
     bool m_countingIn = false;
     bool m_silentBar = false;
     bool m_muted = false;
+    int m_noteValue = 4;
+    QString m_grouping;
     bool m_stopAtEnd = false;
     bool m_glass = true;
     int m_visualization = Balls;
