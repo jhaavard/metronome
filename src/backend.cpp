@@ -9,37 +9,6 @@
 #include <cmath>
 #include <type_traits>
 
-static void composeGroups(int left, QList<int> &groups, QList<QList<int>> &out) {
-    if (left == 0) {
-        out << groups;
-        return;
-    }
-    for (const int part : {3, 2}) {
-        if (part > left)
-            continue;
-        groups << part;
-        composeGroups(left - part, groups, out);
-        groups.removeLast();
-    }
-}
-
-QStringList groupingsFor(int beats) {
-    if (beats < 2)
-        return {};
-    QList<QList<int>> all;
-    QList<int> groups;
-    composeGroups(beats, groups, all);
-    std::stable_sort(all.begin(), all.end(), [](const QList<int> &a, const QList<int> &b) { return a.size() < b.size(); });
-    QStringList names;
-    for (const QList<int> &grouping : all) {
-        QStringList parts;
-        for (const int part : grouping)
-            parts << QString::number(part);
-        names << parts.join(QLatin1Char('+'));
-    }
-    return names;
-}
-
 double tempoAt(const RampConfig &c, int beatsIn, double secondsIn) {
     beatsIn = std::max(0, beatsIn);
     secondsIn = std::max(0.0, secondsIn);
@@ -91,7 +60,6 @@ void BeatClock::restart() {
     m_beatInBar = 0;
     m_barLength = 1;
     m_bars = 0;
-    m_countInBars = 0;
     m_silentBar = false;
 }
 
@@ -99,9 +67,8 @@ BeatClock::Event BeatClock::tick(const RampConfig &config) {
     if (!m_started) {
         // A count-in is a bar before the ramp's first beat.
         m_started = true;
-        m_rampStartBeat = config.countIn ? std::max(1, config.beatsPerBar) : 0;
-        m_countInBars = config.countIn ? 1 : 0;
-    } else if (!countingIn() && (config.mode != m_mode || config.byTime != m_byTime)) {
+        m_rampStartBeat = 0;
+    } else if (config.mode != m_mode || config.byTime != m_byTime) {
         // A new mode starts its ramp on the next beat.
         m_rampStartBeat = m_beats;
     }
@@ -116,8 +83,7 @@ BeatClock::Event BeatClock::tick(const RampConfig &config) {
             m_beatInBar = 0;
             m_barLength = std::max(1, config.beatsPerBar);
             ++m_bars;
-            // Gap bars count from the end of the count-in.
-            const int bar = m_bars - 1 - m_countInBars;
+            const int bar = m_bars - 1;
             const int cycle = config.gapPlay + config.gapMute;
             m_silentBar = config.gapPlay > 0 && config.gapMute > 0 && bar >= 0 && bar % cycle >= config.gapPlay;
         } else {
@@ -125,7 +91,7 @@ BeatClock::Event BeatClock::tick(const RampConfig &config) {
         }
         if (m_beats - 1 == m_rampStartBeat) {
             m_rampStartTick = m_ticks;
-        } else if (config.rampEnd == Backend::Loop && config.mode != Backend::Off && !countingIn()
+        } else if (config.rampEnd == Backend::Loop && config.mode != Backend::Off && !rampPending()
                    && rampProgress(config, beatsIntoRamp(), secondsIntoRamp()).remaining == 0) {
             // Through the ramp: start it again from this beat.
             m_rampStartBeat = m_beats - 1;
@@ -220,7 +186,6 @@ public:
         m_subdivision.store(c.subdivision, std::memory_order_relaxed);
         m_accents.store(c.accents, std::memory_order_relaxed);
         m_rampEnd.store(c.rampEnd, std::memory_order_relaxed);
-        m_countIn.store(c.countIn, std::memory_order_relaxed);
         m_silentBeats.store(c.silentBeats, std::memory_order_relaxed);
         m_gapPlay.store(c.gapPlay, std::memory_order_relaxed);
         m_gapMute.store(c.gapMute, std::memory_order_relaxed);
@@ -247,7 +212,6 @@ public:
         p.bars = m_bars.load(std::memory_order_relaxed);
         p.beatsIntoRamp = m_beatsIntoRamp.load(std::memory_order_relaxed);
         p.secondsIntoRamp = m_secondsIntoRamp.load(std::memory_order_relaxed);
-        p.countingIn = m_countingIn.load(std::memory_order_relaxed);
         p.silentBar = m_silentBar.load(std::memory_order_relaxed);
         return p;
     }
@@ -268,7 +232,6 @@ private:
         c.subdivision = m_subdivision.load(std::memory_order_relaxed);
         c.accents = m_accents.load(std::memory_order_relaxed);
         c.rampEnd = m_rampEnd.load(std::memory_order_relaxed);
-        c.countIn = m_countIn.load(std::memory_order_relaxed);
         c.silentBeats = m_silentBeats.load(std::memory_order_relaxed);
         c.gapPlay = m_gapPlay.load(std::memory_order_relaxed);
         c.gapMute = m_gapMute.load(std::memory_order_relaxed);
@@ -326,7 +289,6 @@ private:
         m_bars.store(p.bars, std::memory_order_relaxed);
         m_beatsIntoRamp.store(p.beatsIntoRamp, std::memory_order_relaxed);
         m_secondsIntoRamp.store(p.secondsIntoRamp, std::memory_order_relaxed);
-        m_countingIn.store(p.countingIn, std::memory_order_relaxed);
         m_silentBar.store(p.silentBar, std::memory_order_relaxed);
         m_beatCount.store(p.beats, std::memory_order_release);
     }
@@ -364,7 +326,6 @@ private:
     std::atomic<int> m_subdivision{1};
     std::atomic<int> m_accents{1};
     std::atomic<int> m_rampEnd{Backend::Hold};
-    std::atomic<bool> m_countIn{false};
     std::atomic<int> m_silentBeats{0};
     std::atomic<int> m_gapPlay{0};
     std::atomic<int> m_gapMute{0};
@@ -376,7 +337,6 @@ private:
     std::atomic<int> m_bars{0};
     std::atomic<int> m_beatsIntoRamp{0};
     std::atomic<double> m_secondsIntoRamp{0};
-    std::atomic<bool> m_countingIn{false};
     std::atomic<bool> m_silentBar{false};
     // Only the audio thread touches these.
     BeatClock m_clock;
@@ -391,7 +351,7 @@ namespace {
 const QStringList &configKeys() {
     static const QStringList keys{"startBpm", "endBpm", "beatsPerBar", "rampMode", "rampByTime", "rampBars",
                                   "rampSeconds", "stepSeconds", "stepBpm", "barsPerStep", "subdivision",
-                                  "accents", "rampEnd", "countIn", "silentBeats", "gapPlay", "gapMute", "noteValue", "grouping"};
+                                  "accents", "rampEnd", "silentBeats", "gapPlay", "gapMute"};
     return keys;
 }
 
@@ -422,7 +382,6 @@ Backend::Backend(const QString &settingsFile, QObject *parent) : QObject(parent)
     m_glass = current.value(QStringLiteral("glass"), m_glass).toBool();
     m_volume = std::clamp(current.value(QStringLiteral("volume"), m_volume).toInt(), 0, 100);
     m_muted = current.value(QStringLiteral("muted"), false).toBool();
-    m_practiceGoal = std::clamp(current.value(QStringLiteral("practiceGoal"), 0).toInt(), 0, 180);
     m_sound = std::clamp(current.value(QStringLiteral("sound"), m_sound).toInt(), 0, 1);
     m_visualization = std::clamp(current.value(QStringLiteral("visualization"), m_visualization).toInt(),
                                  int(Balls), int(Pulse));
@@ -481,12 +440,9 @@ QVariantMap Backend::settingsMap() const {
         {QStringLiteral("subdivision"), m_config.subdivision},
         {QStringLiteral("accents"), m_config.accents},
         {QStringLiteral("rampEnd"), m_config.rampEnd},
-        {QStringLiteral("countIn"), m_config.countIn},
         {QStringLiteral("silentBeats"), m_config.silentBeats},
         {QStringLiteral("gapPlay"), m_config.gapPlay},
         {QStringLiteral("gapMute"), m_config.gapMute},
-        {QStringLiteral("noteValue"), m_noteValue},
-        {QStringLiteral("grouping"), m_grouping},
     };
 }
 
@@ -497,9 +453,6 @@ void Backend::applySettings(const QVariantMap &values) {
     setStartBpm(get("startBpm", m_config.startBpm));
     setEndBpm(get("endBpm", m_config.endBpm));
     setBeatsPerBar(get("beatsPerBar", m_config.beatsPerBar));
-    // The meter before the accents, which it would otherwise set.
-    setNoteValue(get("noteValue", m_noteValue));
-    setGrouping(values.value(QStringLiteral("grouping"), m_grouping).toString());
     setRampBars(get("rampBars", m_config.rampBars));
     setRampSeconds(get("rampSeconds", m_config.rampSeconds));
     setStepSeconds(get("stepSeconds", m_config.stepSeconds));
@@ -508,7 +461,6 @@ void Backend::applySettings(const QVariantMap &values) {
     setSubdivision(get("subdivision", m_config.subdivision));
     setAccents(get("accents", m_config.accents));
     setRampEnd(get("rampEnd", m_config.rampEnd));
-    setCountIn(values.value(QStringLiteral("countIn"), m_config.countIn).toBool());
     setSilentBeats(get("silentBeats", m_config.silentBeats));
     setGap(get("gapPlay", m_config.gapPlay), get("gapMute", m_config.gapMute));
 }
@@ -523,7 +475,6 @@ void Backend::saveSettings() {
     stored->setValue(QStringLiteral("glass"), m_glass);
     stored->setValue(QStringLiteral("volume"), m_volume);
     stored->setValue(QStringLiteral("muted"), m_muted);
-    stored->setValue(QStringLiteral("practiceGoal"), m_practiceGoal);
     stored->setValue(QStringLiteral("sound"), m_sound);
     stored->setValue(QStringLiteral("visualization"), m_visualization);
     stored->setValue(QStringLiteral("visualOffset"), m_visualOffset);
@@ -589,61 +540,7 @@ void Backend::setBeatsPerBar(int beats) {
         return;
     m_config.beatsPerBar = beats;
     emit beatsPerBarChanged();
-    emit meterChanged();
-    // In eighths, a new length is grouped afresh.
-    if (m_noteValue == 8)
-        setGrouping({});
     configChanged();
-}
-
-int Backend::groupStarts() const {
-    if (m_grouping.isEmpty())
-        return 1;
-    int mask = 0;
-    int beat = 0;
-    for (const QString &part : m_grouping.split(QLatin1Char('+'))) {
-        mask |= 1 << beat;
-        beat += part.toInt();
-    }
-    return mask;
-}
-
-void Backend::setNoteValue(int value) {
-    value = value == 8 ? 8 : 4;
-    if (m_noteValue == value)
-        return;
-    m_noteValue = value;
-    if (value == 8) {
-        m_grouping.clear();
-        setGrouping({});
-    } else {
-        m_grouping.clear();
-        setAccents(1);
-    }
-    emit meterChanged();
-    configChanged();
-}
-
-// An unknown grouping, or none, is the first there is. Each group's first beat
-// is accented.
-void Backend::setGrouping(const QString &grouping) {
-    const QStringList all = groupings();
-    const QString next = all.contains(grouping) ? grouping : all.value(0);
-    if (m_grouping == next)
-        return;
-    m_grouping = next;
-    setAccents(groupStarts());
-    setSilentBeats(m_config.silentBeats & ~groupStarts());
-    emit meterChanged();
-    configChanged();
-}
-
-void Backend::toggleNoteValue() { setNoteValue(m_noteValue == 8 ? 4 : 8); }
-
-void Backend::cycleGrouping() {
-    const QStringList all = groupings();
-    if (all.size() > 1)
-        setGrouping(all.value((all.indexOf(m_grouping) + 1) % all.size()));
 }
 
 void Backend::setRampMode(int mode) {
@@ -664,16 +561,7 @@ void Backend::setRampEnd(int end) {
     configChanged();
 }
 
-void Backend::setCountIn(bool countIn) {
-    if (m_config.countIn == countIn)
-        return;
-    m_config.countIn = countIn;
-    emit countInChanged();
-    configChanged();
-}
-
 void Backend::cycleRampEnd() { setRampEnd((m_config.rampEnd + 1) % 3); }
-void Backend::toggleCountIn() { setCountIn(!m_config.countIn); }
 
 void Backend::setRampByTime(bool byTime) {
     if (m_config.byTime == byTime)
@@ -733,41 +621,6 @@ void Backend::nudgeGapMute(int delta) {
 }
 
 void Backend::toggleMute() { setMuted(!m_muted); }
-
-int Backend::practiceSeconds() const {
-    return static_cast<int>((m_practiceMs + (m_playing ? m_clock.elapsed() : 0)) / 1000);
-}
-
-void Backend::resetPractice() {
-    m_practiceMs = m_playing ? -m_clock.elapsed() : 0;
-    m_practiceBars = 0;
-    m_goalReached = false;
-    updatePractice();
-    emit practiceChanged();
-}
-
-void Backend::nudgePracticeGoal(int minutes) {
-    const int goal = std::clamp(m_practiceGoal + minutes, 0, 180);
-    if (goal == m_practiceGoal)
-        return;
-    m_practiceGoal = goal;
-    m_goalReached = goal > 0 && practiceSeconds() >= goal * 60;
-    emit practiceGoalChanged();
-    m_saveTimer.start();
-}
-
-// Says when the shown time moves on a second, and when the goal is reached.
-void Backend::updatePractice() {
-    const int seconds = practiceSeconds();
-    if (seconds != m_shownPracticeSeconds) {
-        m_shownPracticeSeconds = seconds;
-        emit practiceChanged();
-    }
-    if (m_practiceGoal > 0 && !m_goalReached && seconds >= m_practiceGoal * 60) {
-        m_goalReached = true;
-        emit practiceGoalReached();
-    }
-}
 
 void Backend::setMuted(bool muted) {
     if (m_muted == muted)
@@ -935,7 +788,6 @@ void Backend::togglePlay() {
 
     m_playing = true;
     m_clock.start();
-    m_practiceBarMark = 0;
     m_rendered.clear();
     ensureAudio();
     updateAudioConfig();
@@ -956,7 +808,6 @@ void Backend::stop() {
     m_timer.stop();
     if (m_audioSource)
         m_audioSource->stopMetronome();
-    m_practiceMs += m_clock.elapsed();
     m_playing = false;
     showPosition({});
     emit playingChanged();
@@ -967,19 +818,9 @@ void Backend::showPosition(const ClockPosition &p) {
     const int beats = p.beats;
     const int beatsIntoRamp = p.beatsIntoRamp;
     const double secondsIntoRamp = p.secondsIntoRamp;
-    const bool countingIn = p.countingIn;
-    if (countingIn != m_countingIn) {
-        m_countingIn = countingIn;
-        emit countingInChanged();
-    }
     if (p.silentBar != m_silentBar) {
         m_silentBar = p.silentBar;
         emit silentBarChanged();
-    }
-    if (m_playing && p.bars > m_practiceBarMark) {
-        m_practiceBars += p.bars - m_practiceBarMark;
-        m_practiceBarMark = p.bars;
-        emit practiceChanged();
     }
     const int beat = p.beatInBar + 1;
     const int bar = std::max(1, p.bars);
@@ -1006,7 +847,7 @@ void Backend::showPosition(const ClockPosition &p) {
     m_beats = beats;
 
     const RampProgress progress = rampProgress(m_config, beatsIntoRamp, secondsIntoRamp);
-    const bool finished = m_playing && !countingIn && m_config.mode != Off && m_progress.remaining > 0
+    const bool finished = m_playing && m_config.mode != Off && m_progress.remaining > 0
                           && progress.remaining == 0;
     if (!qFuzzyCompare(1.0 + progress.fraction, 1.0 + m_progress.fraction) || progress.remaining != m_progress.remaining) {
         m_progress = progress;
@@ -1039,7 +880,6 @@ void Backend::onTick() {
             m_silentClock.tick(m_config);
         showPosition(m_silentClock.position());
     }
-    updatePractice();
     if (m_stopAtEnd) {
         m_stopAtEnd = false;
         stop();

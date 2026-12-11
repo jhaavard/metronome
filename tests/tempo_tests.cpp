@@ -354,7 +354,6 @@ private slots:
             QCOMPARE(backend.sound(), 1);
             backend.cycleVisualization();
             backend.cycleVisualization();
-            backend.toggleCountIn();
             backend.nudgeVisualOffset(-15);
             backend.savePreset(0);
         }
@@ -364,7 +363,6 @@ private slots:
         QCOMPARE(backend.volume(), 100);
         QCOMPARE(backend.sound(), 1);
         QCOMPARE(backend.visualization(), int(Backend::Ring));
-        QVERIFY(backend.countIn());
         QCOMPARE(backend.visualOffset(), -15);
         QCOMPARE(backend.silentBeats(), 0b001);
         QCOMPARE(backend.gapPlay(), 2);
@@ -381,7 +379,6 @@ private slots:
         RampConfig config;
         config.startBpm = 60;
         config.beatsPerBar = 2;
-        config.countIn = true;
         config.gapPlay = 2;
         config.gapMute = 1;
         BeatClock clock(1000, 0);
@@ -389,39 +386,8 @@ private slots:
         for (int tick = 0; tick < 14000; ++tick)
             if (clock.tick(config) == BeatClock::Beat && clock.beatInBar() == 0)
                 silent << clock.silentBar();
-        // The count-in, then two bars on and one off.
-        QCOMPARE(silent, (QList<bool>{false, false, false, true, false, false, true}));
-    }
-
-    void eighthsComeInGroups() {
-        QCOMPARE(groupingsFor(7), (QStringList{"3+2+2", "2+3+2", "2+2+3"}));
-        QCOMPARE(groupingsFor(6), (QStringList{"3+3", "2+2+2"}));
-        QCOMPARE(groupingsFor(12).first(), QString("3+3+3+3"));
-        {
-            Backend backend(settingsFile());
-            backend.setBeatsPerBar(7);
-            backend.toggleNoteValue();
-            QCOMPARE(backend.noteValue(), 8);
-            QCOMPARE(backend.grouping(), QString("3+2+2"));
-            QCOMPARE(backend.accents(), 0b0101001);
-            backend.cycleGrouping();
-            QCOMPARE(backend.grouping(), QString("2+3+2"));
-            QCOMPARE(backend.accents(), 0b0100101);
-            // A new length is grouped afresh.
-            backend.setBeatsPerBar(5);
-            QCOMPARE(backend.grouping(), QString("3+2"));
-            backend.cycleGrouping();
-            backend.savePreset(0);
-            backend.toggleNoteValue();
-            QCOMPARE(backend.grouping(), QString());
-            QCOMPARE(backend.accents(), 1);
-            backend.loadPreset(0);
-            QCOMPARE(backend.grouping(), QString("2+3"));
-        }
-        Backend backend(settingsFile());
-        QCOMPARE(backend.noteValue(), 8);
-        QCOMPARE(backend.grouping(), QString("2+3"));
-        QCOMPARE(backend.accents(), 0b00101);
+        // Two bars on and one off.
+        QCOMPARE(silent, (QList<bool>{false, false, true, false, false, true, false}));
     }
 
     void presetsHaveNames() {
@@ -442,27 +408,6 @@ private slots:
         QCOMPARE(backend.preset(8).value("name").toString(), QString("Scales slow"));
         QCOMPARE(backend.preset(8).value("startBpm").toInt(), 90);
         QVERIFY(!backend.preset(3).value("saved").toBool());
-    }
-
-    void practiceIsTimed() {
-        Backend backend(settingsFile());
-        backend.setStartBpm(240);
-        QCOMPARE(backend.practiceSeconds(), 0);
-        backend.togglePlay();
-        // Four beats a bar at 240 BPM: a bar a second.
-        QTRY_VERIFY_WITH_TIMEOUT(backend.practiceSeconds() >= 2, 4000);
-        QVERIFY(backend.practiceBars() >= 2 && backend.practiceBars() <= 4);
-        backend.stop();
-        const int seconds = backend.practiceSeconds();
-        QTest::qWait(1100);
-        QCOMPARE(backend.practiceSeconds(), seconds);
-        backend.resetPractice();
-        QCOMPARE(backend.practiceSeconds(), 0);
-        QCOMPARE(backend.practiceBars(), 0);
-        backend.nudgePracticeGoal(-5);
-        QCOMPARE(backend.practiceGoal(), 0);
-        backend.nudgePracticeGoal(15);
-        QCOMPARE(backend.practiceGoal(), 15);
     }
 
     void gapCycles() {
@@ -494,28 +439,6 @@ private slots:
         }
         QCOMPARE(beats, (QList<int>{0, 1, 2, 3, 0, 1, 2, 0, 1}));
         QCOMPARE(clock.bars(), 3);
-    }
-
-    void countInIsABarBeforeTheRamp() {
-        RampConfig config;
-        config.startBpm = 60;
-        config.endBpm = 120;
-        config.mode = Backend::Continuous;
-        config.rampBars = 1;
-        config.countIn = true;
-        BeatClock clock(1000, 0);
-        // Four beats at 60 BPM, a second each, before the ramp's first.
-        QList<int> onsets;
-        for (int tick = 0; tick < 4500; ++tick) {
-            if (clock.tick(config) == BeatClock::Beat)
-                onsets << tick;
-            if (tick == 3500)
-                QVERIFY(clock.countingIn());
-        }
-        QCOMPARE(onsets, (QList<int>{0, 1000, 2000, 3000, 4000}));
-        QVERIFY(!clock.countingIn());
-        QCOMPARE(clock.beatsIntoRamp(), 0);
-        QCOMPARE(clock.secondsIntoRamp(), 0.5);
     }
 
     void aLoopingRampStartsAgain() {

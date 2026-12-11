@@ -30,16 +30,11 @@ struct RampConfig {
     int subdivision = 1; // clicks per beat
     int accents = 1;     // bit i set: beat i+1 of the bar is accented
     int rampEnd = 0;     // Backend::RampEnd: what happens once the ramp is through
-    bool countIn = false; // a bar at the start tempo before the ramp begins
     int silentBeats = 0;  // bit i set: beat i+1 sounds no click (its subdivisions still do)
     // Gap training: gapPlay bars with clicks, then gapMute bars without; off when gapMute is 0.
     int gapPlay = 0;
     int gapMute = 0;
 };
-
-// The ways to group n eighths into twos and threes, fewest groups first, as
-// text like "3+2+2". Empty below two.
-QStringList groupingsFor(int beats);
 
 // The tempo beatsIn beats and secondsIn seconds after the ramp began. The
 // clicks, the number on screen and the tests all use this one function.
@@ -61,7 +56,6 @@ struct ClockPosition {
     int bars = 0;
     int beatsIntoRamp = 0;
     double secondsIntoRamp = 0;
-    bool countingIn = false;
     bool silentBar = false; // a gap bar, with no clicks
 };
 
@@ -80,15 +74,15 @@ public:
     int beats() const { return m_beats; }
     int beatsIntoRamp() const { return std::max(0, m_beats - 1 - m_rampStartBeat); }
     double secondsIntoRamp() const {
-        return countingIn() ? 0.0 : static_cast<double>(m_ticks - m_rampStartTick) / m_rate;
+        return rampPending() ? 0.0 : static_cast<double>(m_ticks - m_rampStartTick) / m_rate;
     }
-    // Still in the bar before the ramp starts.
-    bool countingIn() const { return m_beats - 1 < m_rampStartBeat; }
+    // A new mode waits for the next beat to start its ramp.
+    bool rampPending() const { return m_beats - 1 < m_rampStartBeat; }
     int beatInBar() const { return m_beatInBar; }
     int bars() const { return m_bars; }
     bool silentBar() const { return m_silentBar; }
     ClockPosition position() const {
-        return {m_beats, m_beatInBar, m_bars, beatsIntoRamp(), secondsIntoRamp(), countingIn(), m_silentBar};
+        return {m_beats, m_beatInBar, m_bars, beatsIntoRamp(), secondsIntoRamp(), m_silentBar};
     }
 
 private:
@@ -108,7 +102,6 @@ private:
     int m_beatInBar = 0;
     int m_barLength = 1;
     int m_bars = 0;
-    int m_countInBars = 0;
     bool m_silentBar = false;
 };
 
@@ -119,10 +112,6 @@ class Backend : public QObject {
     Q_PROPERTY(int startBpm READ startBpm WRITE setStartBpm NOTIFY startBpmChanged)
     Q_PROPERTY(int endBpm READ endBpm WRITE setEndBpm NOTIFY endBpmChanged)
     Q_PROPERTY(int beatsPerBar READ beatsPerBar WRITE setBeatsPerBar NOTIFY beatsPerBarChanged)
-    Q_PROPERTY(int noteValue READ noteValue NOTIFY meterChanged)
-    Q_PROPERTY(QString grouping READ grouping NOTIFY meterChanged)
-    Q_PROPERTY(QStringList groupings READ groupings NOTIFY meterChanged)
-    Q_PROPERTY(int groupStarts READ groupStarts NOTIFY meterChanged)
     Q_PROPERTY(int beat READ beat NOTIFY beatChanged)
     Q_PROPERTY(int bar READ bar NOTIFY barChanged)
     Q_PROPERTY(int rampMode READ rampMode NOTIFY rampModeChanged)
@@ -152,11 +141,6 @@ class Backend : public QObject {
     Q_PROPERTY(bool audioFailed READ audioFailed NOTIFY audioFailedChanged)
     Q_PROPERTY(int visualOffset READ visualOffset NOTIFY visualOffsetChanged)
     Q_PROPERTY(int rampEnd READ rampEnd NOTIFY rampEndChanged)
-    Q_PROPERTY(bool countIn READ countIn NOTIFY countInChanged)
-    Q_PROPERTY(bool countingIn READ countingIn NOTIFY countingInChanged)
-    Q_PROPERTY(int practiceSeconds READ practiceSeconds NOTIFY practiceChanged)
-    Q_PROPERTY(int practiceBars READ practiceBars NOTIFY practiceChanged)
-    Q_PROPERTY(int practiceGoal READ practiceGoal NOTIFY practiceGoalChanged)
     Q_PROPERTY(int presetSlots READ presetSlots CONSTANT)
     Q_PROPERTY(int presetRevision READ presetRevision NOTIFY presetsChanged)
     Q_PROPERTY(int configRevision READ configRevision NOTIFY configRevisionChanged)
@@ -176,13 +160,6 @@ public:
     int startBpm() const { return m_config.startBpm; }
     int endBpm() const { return m_config.endBpm; }
     int beatsPerBar() const { return m_config.beatsPerBar; }
-    // A bar of quarters (4) or of eighths (8); in eighths, the beats come in
-    // groups of two and three, and the tempo counts eighths.
-    int noteValue() const { return m_noteValue; }
-    QString grouping() const { return m_grouping; }
-    QStringList groupings() const { return m_noteValue == 8 ? groupingsFor(m_config.beatsPerBar) : QStringList(); }
-    // Bit i set: a group starts on beat i+1.
-    int groupStarts() const;
     int beat() const { return m_beat; }
     int bar() const { return m_bar; }
     int rampMode() const { return m_config.mode; }
@@ -214,15 +191,8 @@ public:
     int visualization() const { return m_visualization; }
     bool audioFailed() const { return m_audioFailed; }
     int rampEnd() const { return m_config.rampEnd; }
-    bool countIn() const { return m_config.countIn; }
-    bool countingIn() const { return m_countingIn; }
     // Milliseconds the beats on screen are moved against the clicks: positive later.
     int visualOffset() const { return m_visualOffset; }
-    // Time spent playing since the app started (or the timer was reset), the
-    // bars played in it, and a goal in minutes (0 for none).
-    int practiceSeconds() const;
-    int practiceBars() const { return m_practiceBars; }
-    int practiceGoal() const { return m_practiceGoal; }
     int presetSlots() const { return static_cast<int>(m_presets.size()); }
     int presetRevision() const { return m_presetRevision; }
     int configRevision() const { return m_configRevision; }
@@ -239,14 +209,11 @@ public:
     void setSubdivision(int clicks);
     void setAccents(int mask);
     void setSilentBeats(int mask);
-    void setNoteValue(int value);
-    void setGrouping(const QString &grouping);
     void setGap(int play, int mute);
     void setMuted(bool muted);
     void setVolume(int percent);
     void setSound(int sound);
     void setRampEnd(int end);
-    void setCountIn(bool countIn);
     void setVisualOffset(int ms);
 
     Q_INVOKABLE void togglePlay();
@@ -254,7 +221,6 @@ public:
     Q_INVOKABLE void cycleRampMode();
     Q_INVOKABLE void setRampMode(int mode);
     Q_INVOKABLE void cycleRampEnd();
-    Q_INVOKABLE void toggleCountIn();
     Q_INVOKABLE void toggleRampByTime();
     Q_INVOKABLE void toggleGlass();
     Q_INVOKABLE void cycleVisualization();
@@ -271,13 +237,9 @@ public:
     void tapAt(qint64 ms);
     // A beat goes normal → accented → silent → normal.
     Q_INVOKABLE void cycleBeat(int beatIndex);
-    Q_INVOKABLE void toggleNoteValue();
-    Q_INVOKABLE void cycleGrouping();
     Q_INVOKABLE void cycleGap();
     Q_INVOKABLE void nudgeGapMute(int delta);
     Q_INVOKABLE void toggleMute();
-    Q_INVOKABLE void resetPractice();
-    Q_INVOKABLE void nudgePracticeGoal(int minutes);
     Q_INVOKABLE void cycleSubdivision();
     Q_INVOKABLE void nudgeSubdivision(int delta);
     Q_INVOKABLE void nudgeSound(int delta);
@@ -318,8 +280,6 @@ signals:
     void visualizationChanged();
     void presetsChanged();
     void rampEndChanged();
-    void countInChanged();
-    void countingInChanged();
     // The ramp has reached its end tempo.
     void rampFinished();
     // A tap of the tempo, and how many in a row so far.
@@ -327,10 +287,6 @@ signals:
     void configRevisionChanged();
     void audioFailedChanged();
     void gapChanged();
-    void meterChanged();
-    void practiceChanged();
-    void practiceGoalChanged();
-    void practiceGoalReached();
     void silentBarChanged();
     void mutedChanged();
     void visualOffsetChanged();
@@ -352,7 +308,6 @@ private:
     void setAudioFailed(bool failed);
     void applyVolume();
     void storePreset(int slot);
-    void updatePractice();
 
     QString m_settingsFile;
     RampConfig m_config;
@@ -363,17 +318,9 @@ private:
     int m_beats = 0;
     RampProgress m_progress;
     int m_pulse = 0;
-    bool m_countingIn = false;
     bool m_silentBar = false;
     bool m_muted = false;
-    int m_noteValue = 4;
-    qint64 m_practiceMs = 0;
-    int m_practiceBars = 0;
-    int m_practiceBarMark = 0;
-    int m_shownPracticeSeconds = 0;
-    int m_practiceGoal = 0;
     bool m_goalReached = false;
-    QString m_grouping;
     bool m_stopAtEnd = false;
     bool m_glass = true;
     int m_visualization = Balls;
