@@ -16,6 +16,10 @@ While playing, everything but the tempo, the beats, the ramp and Play fades away
 
 The beats can be drawn four ways: **Balls** bounce as their beat sounds; a **Pendulum** reaches the end of its swing on each click, so you see the next beat coming; a **Ring** shows the bar as a circle with a dot going round once a bar; and a **Pulse** swells on each click, for reading from across the room. Click a beat to cycle it through accented, silent and normal. A silent beat has no click, but its subdivisions still sound, so silencing every beat with two clicks per beat leaves just the offbeats.
 
+## Practice time
+
+Once you play, the top of the window shows how long you have played since Tempo started and how many bars: `12:34 · 96 bars`. Click it to start again from zero. Scroll over it to set a goal in steps of five minutes (`12:34 / 20:00`); Tempo tells you when you reach it. The goal is kept between runs, the time is not.
+
 ## Presets
 
 P opens nine preset slots. Saving to one (its disk icon, or Ctrl+1–9) asks for a name at once: type it and press Enter, or Escape to leave it. Hovering a saved slot shows a pencil to rename it and a cross to delete it. The slot that matches the settings now is highlighted.

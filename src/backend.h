@@ -154,6 +154,9 @@ class Backend : public QObject {
     Q_PROPERTY(int rampEnd READ rampEnd NOTIFY rampEndChanged)
     Q_PROPERTY(bool countIn READ countIn NOTIFY countInChanged)
     Q_PROPERTY(bool countingIn READ countingIn NOTIFY countingInChanged)
+    Q_PROPERTY(int practiceSeconds READ practiceSeconds NOTIFY practiceChanged)
+    Q_PROPERTY(int practiceBars READ practiceBars NOTIFY practiceChanged)
+    Q_PROPERTY(int practiceGoal READ practiceGoal NOTIFY practiceGoalChanged)
     Q_PROPERTY(int presetSlots READ presetSlots CONSTANT)
     Q_PROPERTY(int presetRevision READ presetRevision NOTIFY presetsChanged)
     Q_PROPERTY(int configRevision READ configRevision NOTIFY configRevisionChanged)
@@ -215,6 +218,11 @@ public:
     bool countingIn() const { return m_countingIn; }
     // Milliseconds the beats on screen are moved against the clicks: positive later.
     int visualOffset() const { return m_visualOffset; }
+    // Time spent playing since the app started (or the timer was reset), the
+    // bars played in it, and a goal in minutes (0 for none).
+    int practiceSeconds() const;
+    int practiceBars() const { return m_practiceBars; }
+    int practiceGoal() const { return m_practiceGoal; }
     int presetSlots() const { return static_cast<int>(m_presets.size()); }
     int presetRevision() const { return m_presetRevision; }
     int configRevision() const { return m_configRevision; }
@@ -268,6 +276,8 @@ public:
     Q_INVOKABLE void cycleGap();
     Q_INVOKABLE void nudgeGapMute(int delta);
     Q_INVOKABLE void toggleMute();
+    Q_INVOKABLE void resetPractice();
+    Q_INVOKABLE void nudgePracticeGoal(int minutes);
     Q_INVOKABLE void cycleSubdivision();
     Q_INVOKABLE void nudgeSubdivision(int delta);
     Q_INVOKABLE void nudgeSound(int delta);
@@ -318,6 +328,9 @@ signals:
     void audioFailedChanged();
     void gapChanged();
     void meterChanged();
+    void practiceChanged();
+    void practiceGoalChanged();
+    void practiceGoalReached();
     void silentBarChanged();
     void mutedChanged();
     void visualOffsetChanged();
@@ -339,6 +352,7 @@ private:
     void setAudioFailed(bool failed);
     void applyVolume();
     void storePreset(int slot);
+    void updatePractice();
 
     QString m_settingsFile;
     RampConfig m_config;
@@ -353,6 +367,12 @@ private:
     bool m_silentBar = false;
     bool m_muted = false;
     int m_noteValue = 4;
+    qint64 m_practiceMs = 0;
+    int m_practiceBars = 0;
+    int m_practiceBarMark = 0;
+    int m_shownPracticeSeconds = 0;
+    int m_practiceGoal = 0;
+    bool m_goalReached = false;
     QString m_grouping;
     bool m_stopAtEnd = false;
     bool m_glass = true;

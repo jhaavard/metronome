@@ -206,6 +206,10 @@ ApplicationWindow {
                        : ms > 0 ? qsTr("Beats %1 ms later").arg(ms) : qsTr("Beats %1 ms earlier").arg(-ms))
         }
         function onTapped(count) { win.notify(qsTr("Tap %1").arg(count)) }
+        function onPracticeGoalChanged() {
+            win.notify(backend.practiceGoal > 0 ? qsTr("Goal: %1 minutes").arg(backend.practiceGoal) : qsTr("No goal"))
+        }
+        function onPracticeGoalReached() { win.notify(qsTr("Practice goal reached")) }
         function onRampFinished() { win.notify(qsTr("Reached %1 BPM").arg(backend.endBpm)) }
     }
 
@@ -544,6 +548,38 @@ ApplicationWindow {
             color: theme.foreground
             font.pixelSize: win.textM
             opacity: toastTimer.running ? win.inkHigh : 0
+        }
+
+        // Time practised and bars played: click to start again from zero,
+        // scroll to set a goal.
+        Label {
+            id: practiceTimer
+            objectName: "practiceTimer"
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.top
+            anchors.topMargin: 23
+            visible: !toastTimer.running && !backend.audioFailed
+                     && (backend.practiceSeconds > 0 || backend.practiceGoal > 0)
+            text: win.timeLabel(backend.practiceSeconds)
+                  + (backend.practiceGoal > 0 ? " / " + win.timeLabel(backend.practiceGoal * 60) : "")
+                  + (backend.practiceBars > 0 ? " · " + qsTr("%Ln bars", "", backend.practiceBars) : "")
+            color: theme.foreground
+            opacity: practiceArea.containsMouse ? win.inkHigh : win.inkLow
+            font.pixelSize: win.textS
+            font.features: { "tnum": 1 }
+            WheelArea {
+                id: practiceArea
+                anchors.fill: parent
+                anchors.margins: -4
+                acceptedButtons: Qt.LeftButton
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    backend.resetPractice()
+                    win.notify(qsTr("Practice time reset"))
+                }
+                onStepped: (steps, big) => backend.nudgePracticeGoal(steps * 5)
+            }
         }
 
         Label {
@@ -1659,8 +1695,7 @@ ApplicationWindow {
                             ["D", qsTr("Subdivision")],
                             ["S", qsTr("Sound")],
                             ["- =", qsTr("Volume")],
-                            ["M", qsTr("Mute")],
-                            ["⇧M", qsTr("Gap bars")]
+                            ["M", qsTr("Mute")]
                         ]
                     }
 
@@ -1678,31 +1713,44 @@ ApplicationWindow {
                     }
                 }
 
-                KeyGroup {
+                ColumnLayout {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     Layout.alignment: Qt.AlignTop
-                    title: qsTr("Tempo")
-                    keys: [
-                        ["↑ ↓", qsTr("Start tempo")],
-                        ["Pg↑↓", qsTr("End tempo")],
-                        ["← →", qsTr("Beats per bar")],
-                        ["N", qsTr("Quarters / eighths")],
-                        ["B", qsTr("Grouping")],
-                        ["R", qsTr("Mode")],
-                        ["T", qsTr("Bars / time")],
-                        [", .", qsTr("Ramp length")],
-                        ["[ ]", qsTr("Step size")],
-                        ["E", qsTr("Ramp end")],
-                        ["C", qsTr("Count-in")]
-                    ]
+                    spacing: 14
+
+                    KeyGroup {
+                        Layout.fillWidth: true
+                        title: qsTr("Tempo")
+                        keys: [
+                            ["↑ ↓", qsTr("Start tempo")],
+                            ["Pg↑↓", qsTr("End tempo")],
+                            ["R", qsTr("Mode")],
+                            ["T", qsTr("Bars / time")],
+                            [", .", qsTr("Ramp length")],
+                            ["[ ]", qsTr("Step size")],
+                            ["E", qsTr("Ramp end")]
+                        ]
+                    }
+
+                    KeyGroup {
+                        Layout.fillWidth: true
+                        title: qsTr("Bar")
+                        keys: [
+                            ["← →", qsTr("Beats per bar")],
+                            ["N", qsTr("Meter")],
+                            ["B", qsTr("Grouping")],
+                            ["C", qsTr("Count-in")],
+                            ["⇧M", qsTr("Gap bars")]
+                        ]
+                    }
                 }
             }
 
             Item { Layout.fillHeight: true }
 
             Note {
-                text: qsTr("Shift for bigger steps. Click the tempo to tap, a beat to accent or silence it. Scroll a value to change it.")
+                text: qsTr("Shift for bigger steps. Click the tempo to tap, a beat to accent or silence it. Scroll a value to change it. Click the practice time at the top to reset it, scroll it for a goal.")
             }
         }
     }

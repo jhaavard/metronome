@@ -422,6 +422,7 @@ Backend::Backend(const QString &settingsFile, QObject *parent) : QObject(parent)
     m_glass = current.value(QStringLiteral("glass"), m_glass).toBool();
     m_volume = std::clamp(current.value(QStringLiteral("volume"), m_volume).toInt(), 0, 100);
     m_muted = current.value(QStringLiteral("muted"), false).toBool();
+    m_practiceGoal = std::clamp(current.value(QStringLiteral("practiceGoal"), 0).toInt(), 0, 180);
     m_sound = std::clamp(current.value(QStringLiteral("sound"), m_sound).toInt(), 0, 1);
     m_visualization = std::clamp(current.value(QStringLiteral("visualization"), m_visualization).toInt(),
                                  int(Balls), int(Pulse));
@@ -522,6 +523,7 @@ void Backend::saveSettings() {
     stored->setValue(QStringLiteral("glass"), m_glass);
     stored->setValue(QStringLiteral("volume"), m_volume);
     stored->setValue(QStringLiteral("muted"), m_muted);
+    stored->setValue(QStringLiteral("practiceGoal"), m_practiceGoal);
     stored->setValue(QStringLiteral("sound"), m_sound);
     stored->setValue(QStringLiteral("visualization"), m_visualization);
     stored->setValue(QStringLiteral("visualOffset"), m_visualOffset);
@@ -732,6 +734,41 @@ void Backend::nudgeGapMute(int delta) {
 
 void Backend::toggleMute() { setMuted(!m_muted); }
 
+int Backend::practiceSeconds() const {
+    return static_cast<int>((m_practiceMs + (m_playing ? m_clock.elapsed() : 0)) / 1000);
+}
+
+void Backend::resetPractice() {
+    m_practiceMs = m_playing ? -m_clock.elapsed() : 0;
+    m_practiceBars = 0;
+    m_goalReached = false;
+    updatePractice();
+    emit practiceChanged();
+}
+
+void Backend::nudgePracticeGoal(int minutes) {
+    const int goal = std::clamp(m_practiceGoal + minutes, 0, 180);
+    if (goal == m_practiceGoal)
+        return;
+    m_practiceGoal = goal;
+    m_goalReached = goal > 0 && practiceSeconds() >= goal * 60;
+    emit practiceGoalChanged();
+    m_saveTimer.start();
+}
+
+// Says when the shown time moves on a second, and when the goal is reached.
+void Backend::updatePractice() {
+    const int seconds = practiceSeconds();
+    if (seconds != m_shownPracticeSeconds) {
+        m_shownPracticeSeconds = seconds;
+        emit practiceChanged();
+    }
+    if (m_practiceGoal > 0 && !m_goalReached && seconds >= m_practiceGoal * 60) {
+        m_goalReached = true;
+        emit practiceGoalReached();
+    }
+}
+
 void Backend::setMuted(bool muted) {
     if (m_muted == muted)
         return;
@@ -898,6 +935,7 @@ void Backend::togglePlay() {
 
     m_playing = true;
     m_clock.start();
+    m_practiceBarMark = 0;
     m_rendered.clear();
     ensureAudio();
     updateAudioConfig();
@@ -918,6 +956,7 @@ void Backend::stop() {
     m_timer.stop();
     if (m_audioSource)
         m_audioSource->stopMetronome();
+    m_practiceMs += m_clock.elapsed();
     m_playing = false;
     showPosition({});
     emit playingChanged();
@@ -936,6 +975,11 @@ void Backend::showPosition(const ClockPosition &p) {
     if (p.silentBar != m_silentBar) {
         m_silentBar = p.silentBar;
         emit silentBarChanged();
+    }
+    if (m_playing && p.bars > m_practiceBarMark) {
+        m_practiceBars += p.bars - m_practiceBarMark;
+        m_practiceBarMark = p.bars;
+        emit practiceChanged();
     }
     const int beat = p.beatInBar + 1;
     const int bar = std::max(1, p.bars);
@@ -995,6 +1039,7 @@ void Backend::onTick() {
             m_silentClock.tick(m_config);
         showPosition(m_silentClock.position());
     }
+    updatePractice();
     if (m_stopAtEnd) {
         m_stopAtEnd = false;
         stop();

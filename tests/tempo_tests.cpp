@@ -444,6 +444,27 @@ private slots:
         QVERIFY(!backend.preset(3).value("saved").toBool());
     }
 
+    void practiceIsTimed() {
+        Backend backend(settingsFile());
+        backend.setStartBpm(240);
+        QCOMPARE(backend.practiceSeconds(), 0);
+        backend.togglePlay();
+        // Four beats a bar at 240 BPM: a bar a second.
+        QTRY_VERIFY_WITH_TIMEOUT(backend.practiceSeconds() >= 2, 4000);
+        QVERIFY(backend.practiceBars() >= 2 && backend.practiceBars() <= 4);
+        backend.stop();
+        const int seconds = backend.practiceSeconds();
+        QTest::qWait(1100);
+        QCOMPARE(backend.practiceSeconds(), seconds);
+        backend.resetPractice();
+        QCOMPARE(backend.practiceSeconds(), 0);
+        QCOMPARE(backend.practiceBars(), 0);
+        backend.nudgePracticeGoal(-5);
+        QCOMPARE(backend.practiceGoal(), 0);
+        backend.nudgePracticeGoal(15);
+        QCOMPARE(backend.practiceGoal(), 15);
+    }
+
     void gapCycles() {
         Backend backend(settingsFile());
         QList<int> play;
