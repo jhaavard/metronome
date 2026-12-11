@@ -166,11 +166,17 @@ QMap<QString, bool> translatables(const QString &folder, QStringList *problems) 
 class TempoTests : public QObject {
     Q_OBJECT
 
+    // Each test's settings in a file of its own, never the desktop's.
+    QTemporaryDir m_settings;
+    QString settingsFile() const {
+        return m_settings.filePath(QString::fromLatin1(QTest::currentTestFunction()) + ".ini");
+    }
+
 private slots:
     void initTestCase() { QQuickStyle::setStyle("Material"); }
 
     void clampsBpm() {
-        Backend backend;
+        Backend backend(settingsFile());
         backend.setStartBpm(10);
         QCOMPARE(backend.startBpm(), 30);
         backend.setStartBpm(400);
@@ -180,7 +186,7 @@ private slots:
     }
 
     void continuousRampAtMidpoint() {
-        Backend backend;
+        Backend backend(settingsFile());
         backend.setStartBpm(80);
         backend.setEndBpm(120);
         backend.setBeatsPerBar(4);
@@ -188,14 +194,38 @@ private slots:
         backend.cycleRampMode(); // Off -> Continuous
         QCOMPARE(backend.rampMode(), int(Backend::Continuous));
         // Midway through 16 bars * 4 beats = 64 beats.
-        QCOMPARE(backend.bpmAtBeat(32), 100.0);
-        QCOMPARE(backend.bpmAtBeat(0), 80.0);
-        QCOMPARE(backend.bpmAtBeat(64), 120.0);
-        QCOMPARE(backend.bpmAtBeat(100), 120.0);
+        QCOMPARE(tempoAt(backend.config(), 32, 0), 100.0);
+        QCOMPARE(tempoAt(backend.config(), 0, 0), 80.0);
+        QCOMPARE(tempoAt(backend.config(), 64, 0), 120.0);
+        QCOMPARE(tempoAt(backend.config(), 100, 0), 120.0);
+    }
+
+    void continuousRampOverTime() {
+        Backend backend(settingsFile());
+        backend.setStartBpm(80);
+        backend.setEndBpm(120);
+        backend.setRampSeconds(300);
+        backend.cycleRampMode(); // Continuous
+        backend.toggleRampByTime();
+        QVERIFY(backend.rampByTime());
+        QCOMPARE(backend.rampTimeLabel(), QString("5:00"));
+        QCOMPARE(tempoAt(backend.config(), 0, 0), 80.0);
+        QCOMPARE(tempoAt(backend.config(), 0, 150), 100.0);
+        QCOMPARE(tempoAt(backend.config(), 0, 300), 120.0);
+        QCOMPARE(tempoAt(backend.config(), 0, 400), 120.0);
+        QCOMPARE(rampProgress(backend.config(), 0, 150).fraction, 0.5);
+        QCOMPARE(rampProgress(backend.config(), 0, 150).remaining, 150);
+    }
+
+    void toggleGlass() {
+        Backend backend(settingsFile());
+        QVERIFY(backend.glass());
+        backend.toggleGlass();
+        QVERIFY(!backend.glass());
     }
 
     void stepRampAdvancesEveryNBars() {
-        Backend backend;
+        Backend backend(settingsFile());
         backend.setStartBpm(80);
         backend.setEndBpm(120);
         backend.setBeatsPerBar(4);
@@ -205,14 +235,226 @@ private slots:
         backend.cycleRampMode(); // Continuous -> Step
         QCOMPARE(backend.rampMode(), int(Backend::Step));
         // 0 completed bars -> 80; after 4 bars (16 beats) -> +2.
-        QCOMPARE(backend.bpmAtBeat(0), 80.0);
-        QCOMPARE(backend.bpmAtBeat(15), 80.0);
-        QCOMPARE(backend.bpmAtBeat(16), 82.0);
-        QCOMPARE(backend.bpmAtBeat(32), 84.0);
+        QCOMPARE(tempoAt(backend.config(), 0, 0), 80.0);
+        QCOMPARE(tempoAt(backend.config(), 15, 0), 80.0);
+        QCOMPARE(tempoAt(backend.config(), 16, 0), 82.0);
+        QCOMPARE(tempoAt(backend.config(), 32, 0), 84.0);
+        // 20 steps of 4 bars reach the end, and stay there.
+        QCOMPARE(tempoAt(backend.config(), 20 * 16, 0), 120.0);
+        QCOMPARE(tempoAt(backend.config(), 100 * 16, 0), 120.0);
+        QCOMPARE(rampProgress(backend.config(), 0, 0).remaining, 80);
+    }
+
+    void stepSizeCanChangeAndOvershootStopsAtTheEnd() {
+        Backend backend(settingsFile());
+        backend.setStartBpm(100);
+        backend.setEndBpm(90);
+        backend.cycleRampMode();
+        backend.cycleRampMode(); // Step
+        backend.toggleRampByTime();
+        backend.setStepSeconds(10);
+        backend.nudgeStepBpm(2);
+        QCOMPARE(backend.stepBpm(), 4);
+        QCOMPARE(tempoAt(backend.config(), 0, 9.9), 100.0);
+        QCOMPARE(tempoAt(backend.config(), 0, 10), 96.0);
+        QCOMPARE(tempoAt(backend.config(), 0, 20), 92.0);
+        QCOMPARE(tempoAt(backend.config(), 0, 30), 90.0);
+        // Three steps (the last one short) of ten seconds.
+        QCOMPARE(rampProgress(backend.config(), 0, 0).remaining, 30);
+    }
+
+    void beatClockFollowsTheTempo() {
+        // At 1000 ticks a second, 120 BPM is a beat every 500 ticks.
+        RampConfig config;
+        config.startBpm = 120;
+        BeatClock clock(1000, 0);
+        QList<int> onsets;
+        for (int tick = 0; tick < 2000; ++tick)
+            if (clock.tick(config) == BeatClock::Beat)
+                onsets << tick;
+        QCOMPARE(onsets, (QList<int>{0, 500, 1000, 1500}));
+    }
+
+    void beatClockRestartsTheRampOnAModeChange() {
+        RampConfig config;
+        config.startBpm = 60;
+        config.endBpm = 120;
+        config.rampBars = 1;
+        BeatClock clock(1000, 0);
+        for (int tick = 0; tick < 3000; ++tick)
+            clock.tick(config);
+        QCOMPARE(clock.beats(), 3);
+        // Gradual from here: the next beat is the ramp's first, at the start tempo.
+        config.mode = Backend::Continuous;
+        QVERIFY(clock.tick(config));
+        QCOMPARE(clock.beatsIntoRamp(), 0);
+        // So it lasts a whole beat at 60 BPM before the next one.
+        int ticks = 1;
+        while (!clock.tick(config))
+            ++ticks;
+        QCOMPARE(ticks, 1000);
+        QCOMPARE(clock.beatsIntoRamp(), 1);
+    }
+
+    void beatClockSubdividesEvenly() {
+        RampConfig config;
+        config.startBpm = 60;
+        config.subdivision = 4;
+        BeatClock clock(1000, 0);
+        QList<int> beats, subdivisions;
+        for (int tick = 0; tick < 2000; ++tick) {
+            const BeatClock::Event event = clock.tick(config);
+            if (event == BeatClock::Beat)
+                beats << tick;
+            else if (event == BeatClock::Subdivision)
+                subdivisions << tick;
+        }
+        QCOMPARE(beats, (QList<int>{0, 1000}));
+        QCOMPARE(subdivisions, (QList<int>{250, 500, 750, 1250, 1500, 1750}));
+    }
+
+    void tapSetsTheStartTempo() {
+        Backend backend(settingsFile());
+        backend.tapAt(1000);
+        QCOMPARE(backend.startBpm(), 80);
+        backend.tapAt(1500);
+        QCOMPARE(backend.startBpm(), 120);
+        backend.tapAt(2000);
+        backend.tapAt(2520);
+        // The average of the gaps: 1520 ms over 3.
+        QCOMPARE(backend.startBpm(), 118);
+        // After a pause the count starts again.
+        backend.tapAt(6000);
+        backend.tapAt(7000);
+        QCOMPARE(backend.startBpm(), 60);
+    }
+
+    void accentsToggleAndAreKept() {
+        {
+            Backend backend(settingsFile());
+            QCOMPARE(backend.accents(), 1);
+            backend.toggleAccent(2);
+            backend.toggleAccent(0);
+            QCOMPARE(backend.accents(), 0b100);
+            backend.cycleSubdivision();
+            QCOMPARE(backend.subdivision(), 2);
+            backend.nudgeVolume(50);
+            QCOMPARE(backend.volume(), 100);
+            backend.cycleSound();
+            QCOMPARE(backend.sound(), 1);
+            backend.cycleVisualization();
+            backend.cycleVisualization();
+            backend.toggleCountIn();
+            backend.savePreset(0);
+        }
+        Backend backend(settingsFile());
+        QCOMPARE(backend.accents(), 0b100);
+        QCOMPARE(backend.subdivision(), 2);
+        QCOMPARE(backend.volume(), 100);
+        QCOMPARE(backend.sound(), 1);
+        QCOMPARE(backend.visualization(), int(Backend::Ring));
+        QVERIFY(backend.countIn());
+        backend.toggleAccent(0);
+        backend.setSubdivision(1);
+        backend.loadPreset(0);
+        QCOMPARE(backend.accents(), 0b100);
+        QCOMPARE(backend.subdivision(), 2);
+    }
+
+    void countInIsABarBeforeTheRamp() {
+        RampConfig config;
+        config.startBpm = 60;
+        config.endBpm = 120;
+        config.mode = Backend::Continuous;
+        config.rampBars = 1;
+        config.countIn = true;
+        BeatClock clock(1000, 0);
+        // Four beats at 60 BPM, a second each, before the ramp's first.
+        QList<int> onsets;
+        for (int tick = 0; tick < 4500; ++tick) {
+            if (clock.tick(config) == BeatClock::Beat)
+                onsets << tick;
+            if (tick == 3500)
+                QVERIFY(clock.countingIn());
+        }
+        QCOMPARE(onsets, (QList<int>{0, 1000, 2000, 3000, 4000}));
+        QVERIFY(!clock.countingIn());
+        QCOMPARE(clock.beatsIntoRamp(), 0);
+        QCOMPARE(clock.secondsIntoRamp(), 0.5);
+    }
+
+    void aLoopingRampStartsAgain() {
+        RampConfig config;
+        config.startBpm = 60;
+        config.endBpm = 120;
+        config.mode = Backend::Continuous;
+        config.beatsPerBar = 2;
+        config.rampBars = 1;
+        config.rampEnd = Backend::Loop;
+        BeatClock clock(1000, 0);
+        QList<int> intoRamp;
+        for (int tick = 0; tick < 4000; ++tick)
+            if (clock.tick(config) == BeatClock::Beat)
+                intoRamp << clock.beatsIntoRamp();
+        // Two beats of ramp, then from the start again.
+        QCOMPARE(intoRamp.mid(0, 5), (QList<int>{0, 1, 0, 1, 0}));
+    }
+
+    void aRampCanStopAtItsEnd() {
+        Backend backend(settingsFile());
+        backend.setStartBpm(300);
+        backend.setEndBpm(300);
+        backend.setBeatsPerBar(1);
+        backend.setRampBars(2);
+        backend.setRampMode(Backend::Continuous);
+        backend.cycleRampEnd();
+        backend.cycleRampEnd();
+        QCOMPARE(backend.rampEnd(), int(Backend::StopAtEnd));
+        QSignalSpy finished(&backend, &Backend::rampFinished);
+        backend.togglePlay();
+        QTRY_VERIFY(!backend.playing());
+        QCOMPARE(finished.count(), 1);
+    }
+
+    void tapsAreCounted() {
+        Backend backend(settingsFile());
+        QSignalSpy taps(&backend, &Backend::tapped);
+        backend.tapAt(0);
+        backend.tapAt(500);
+        backend.tapAt(1000);
+        backend.tapAt(5000);
+        QCOMPARE(taps.count(), 4);
+        QCOMPARE(taps.at(2).at(0).toInt(), 3);
+        QCOMPARE(taps.at(3).at(0).toInt(), 1);
+    }
+
+    void settingsAreKept() {
+        {
+            Backend backend(settingsFile());
+            backend.setStartBpm(97);
+            backend.cycleRampMode();
+            backend.toggleGlass();
+        }
+        Backend backend(settingsFile());
+        QCOMPARE(backend.startBpm(), 97);
+        QCOMPARE(backend.bpm(), 97.0);
+        QCOMPARE(backend.rampMode(), int(Backend::Continuous));
+        QVERIFY(!backend.glass());
+    }
+
+    void beatsAdvanceWithoutAudio() {
+        // Offscreen has no audio, so the silent clock keeps time.
+        Backend backend(settingsFile());
+        backend.setStartBpm(300);
+        QSignalSpy pulses(&backend, &Backend::pulseChanged);
+        backend.togglePlay();
+        QTRY_VERIFY(pulses.count() >= 3);
+        QVERIFY(backend.beat() > 1);
+        backend.stop();
     }
 
     void togglePlayAndStop() {
-        Backend backend;
+        Backend backend(settingsFile());
         QVERIFY(!backend.playing());
         backend.togglePlay();
         QVERIFY(backend.playing());
@@ -416,7 +658,7 @@ private slots:
         Translator translator(dir.path() + "/language");
         QCoreApplication::installTranslator(&translator);
         Theme theme(dir.path());
-        Backend backend;
+        Backend backend(settingsFile());
 
         QQmlApplicationEngine engine;
         QStringList warnings;
@@ -439,36 +681,114 @@ private slots:
         QVERIFY(bpm);
         QCOMPARE(bpm->property("text").toString(), QString("80"));
 
-        auto *status = item(window->contentItem(), "status");
-        QVERIFY(status);
-        QCOMPARE(status->property("text").toString(), QString("Stopped"));
-
         QTest::keyClick(window, Qt::Key_Space);
         QVERIFY(backend.playing());
-        QTRY_COMPARE(status->property("text").toString(), QString("Bar 1 · Beat 1"));
-
         QTest::keyClick(window, Qt::Key_Space);
         QVERIFY(!backend.playing());
-        QCOMPARE(status->property("text").toString(), QString("Stopped"));
 
+        QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
+        QCOMPARE(bpm->property("text").toString(), QString("85"));
+
+        auto *mode = item(window->contentItem(), "modeSwitch");
+        QVERIFY(mode);
+        QCOMPARE(mode->property("current").toString(), QString("Constant"));
+        // Constant has no ramp to lengthen.
+        QTest::keyClick(window, '.');
+        QCOMPARE(backend.rampBars(), 16);
         QTest::keyClick(window, Qt::Key_R);
         QCOMPARE(backend.rampMode(), int(Backend::Continuous));
-        auto *mode = item(window->contentItem(), "mode");
-        QVERIFY(mode);
-        QCOMPARE(mode->property("text").toString(), QString("Ramp: Continuous"));
+        QCOMPARE(mode->property("current").toString(), QString("Gradual"));
+        QTest::keyClick(window, '.');
+        QCOMPARE(backend.rampBars(), 17);
+        auto *remaining = item(window->contentItem(), "rampRemaining");
+        QVERIFY(remaining);
+        QCOMPARE(remaining->property("text").toString(), QString("17 bars left"));
 
-        // The caption reads on the accent: black on the fallback yellow.
+        // The mode switch picks a mode at a click.
+        auto *stepwise = mode->childItems().at(2);
+        QTest::mouseClick(window, Qt::LeftButton, {}, stepwise->mapToScene(QPointF(4, 4)).toPoint());
+        QCOMPARE(backend.rampMode(), int(Backend::Step));
+        QCOMPARE(mode->property("current").toString(), QString("Stepwise"));
+        QTest::keyClick(window, ']');
+        QCOMPARE(backend.stepBpm(), 3);
+        auto *interval = item(window->contentItem(), "rampInterval");
+        QVERIFY(interval);
+        QCOMPARE(interval->property("text").toString(), QString("+3 BPM every 4 bars"));
+        QTest::keyClick(window, Qt::Key_E);
+        QCOMPARE(interval->property("text").toString(), QString("+3 BPM every 4 bars · loops"));
+
+        // A round play button, not one Material insets into a pill.
         auto *button = item(window->contentItem(), "playButton");
         QVERIFY(button);
-        QCOMPARE(button->property("contentItem").value<QQuickItem *>()->property("color").value<QColor>(),
-                 theme.accentForeground());
+        auto *background = button->property("background").value<QQuickItem *>();
+        QCOMPARE(background->height(), background->width());
+
+        // Tapping on the number sets the tempo; scrolling over it changes it.
+        QTest::mouseClick(window, Qt::LeftButton, {}, bpm->mapToScene(QPointF(bpm->width() / 2, 60)).toPoint());
+        QTest::qWait(400);
+        QTest::mouseClick(window, Qt::LeftButton, {}, bpm->mapToScene(QPointF(bpm->width() / 2, 60)).toPoint());
+        QVERIFY(backend.startBpm() > 120 && backend.startBpm() < 170);
+        auto *toast = item(window->contentItem(), "toast");
+        QVERIFY(toast);
+        QCOMPARE(toast->property("text").toString(), QString("Tap 2"));
+        const int tapped = backend.startBpm();
+        const QPoint centre = bpm->mapToScene(QPointF(bpm->width() / 2, 60)).toPoint();
+        QWheelEvent wheel(centre, window->mapToGlobal(centre), {}, {0, 120}, Qt::NoButton, Qt::NoModifier,
+                          Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(window, &wheel);
+        QCOMPARE(backend.startBpm(), tapped + 1);
+
+        // The settings line shows what the keys change.
+        QTest::keyClick(window, Qt::Key_D);
+        QCOMPARE(item(window->contentItem(), "subdivisionSetting")->property("clicks").toInt(), 2);
+        QCOMPARE(toast->property("text").toString(), QString("Eighth notes"));
+        QTest::keyClick(window, Qt::Key_Right);
+        QCOMPARE(item(window->contentItem(), "beatsPerBar")->property("text").toString(), QString("5/4"));
+
+        // V cycles the ways of drawing the beats; each one runs a few beats
+        // without a warning, and the choice is kept.
+        backend.setStartBpm(240);
+        const QStringList views{"Pendulum", "Ring", "Pulse", "Balls"};
+        for (const QString &name : views) {
+            QTest::keyClick(window, Qt::Key_V);
+            QCOMPARE(toast->property("text").toString(), name);
+            backend.togglePlay();
+            QTest::qWait(400);
+            backend.stop();
+        }
+        QCOMPARE(backend.visualization(), int(Backend::Balls));
+
+        // While playing, the settings fade after a moment and come back on a change.
+        auto *settings = item(window->contentItem(), "settings");
+        backend.togglePlay();
+        QCOMPARE(settings->property("opacity").toReal(), 1.0);
+        QTRY_COMPARE_WITH_TIMEOUT(settings->property("opacity").toReal(), 0.0, 5000);
+        QTest::keyClick(window, Qt::Key_Up);
+        QTRY_COMPARE(settings->property("opacity").toReal(), 1.0);
+        backend.stop();
 
         auto *help = window->findChild<QObject *>("help");
-        QTest::keyClick(window, '?');
+        QTest::keyClick(window, Qt::Key_H);
         QTRY_VERIFY(help->property("opened").toBool());
-        // A Material popup animates out: `opened` drops at once, `visible` after.
+        // While it is open, the keys behind it do nothing.
+        const int before = backend.startBpm();
+        QTest::keyClick(window, Qt::Key_Down);
+        QCOMPARE(backend.startBpm(), before);
+        // The panels open and close without animating.
         QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!help->property("visible").toBool());
+        QVERIFY(!help->property("visible").toBool());
+
+        auto *presets = window->findChild<QObject *>("presetPopup");
+        QTest::keyClick(window, Qt::Key_P);
+        QVERIFY(presets->property("opened").toBool());
+        // The settings now are saved to slot 2, so that slot is the current one.
+        QTest::keyClick(window, Qt::Key_2, Qt::ControlModifier);
+        QVERIFY(backend.presetIsCurrent(1));
+        QVERIFY(!backend.presetIsCurrent(0));
+        backend.nudgeStartBpm(1);
+        QVERIFY(!backend.presetIsCurrent(1));
+        QTest::keyClick(window, Qt::Key_P);
+        QTRY_VERIFY(!presets->property("visible").toBool());
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);

@@ -2,11 +2,81 @@
 
 #include <QAudioFormat>
 #include <QAudioSink>
-#include <QBuffer>
-#include <QByteArray>
 #include <QElapsedTimer>
 #include <QObject>
+#include <QVariantMap>
 #include <QTimer>
+#include <algorithm>
+#include <array>
+#include <memory>
+
+class ClickAudioGenerator;
+class QSettings;
+
+// Everything the tempo depends on. Ramp modes are Backend::RampMode values.
+struct RampConfig {
+    int startBpm = 80;
+    int endBpm = 120;
+    int beatsPerBar = 4;
+    int mode = 0;
+    int rampBars = 16;
+    bool byTime = false;
+    int rampSeconds = 300;
+    int stepSeconds = 5;
+    int stepBpm = 2;
+    int barsPerStep = 4;
+    int subdivision = 1; // clicks per beat
+    int accents = 1;     // bit i set: beat i+1 of the bar is accented
+    int rampEnd = 0;     // Backend::RampEnd: what happens once the ramp is through
+    bool countIn = false; // a bar at the start tempo before the ramp begins
+};
+
+// The tempo beatsIn beats and secondsIn seconds after the ramp began. The
+// clicks, the number on screen and the tests all use this one function.
+double tempoAt(const RampConfig &config, int beatsIn, double secondsIn);
+
+// How much of the ramp is left: a fraction (1 at the start, 0 at the end) and
+// a count, in whole seconds for a timed ramp and in bars otherwise.
+struct RampProgress {
+    double fraction = 0;
+    int remaining = 0;
+};
+RampProgress rampProgress(const RampConfig &config, int beatsIn, double secondsIn);
+
+// Counts ticks at a fixed rate (audio frames, or milliseconds when there is
+// no audio) and says on which tick each beat starts, following the ramp.
+// Switching the mode, or between bars and time, starts the ramp again from
+// the next beat, so the tempo never jumps.
+class BeatClock {
+public:
+    BeatClock(int rate, qint64 leadInTicks) : m_rate(rate), m_leadIn(leadInTicks) { restart(); }
+    void restart();
+    enum Event { None, Beat, Subdivision };
+    // Advances one tick, and says whether a beat or a subdivision of one starts on it.
+    Event tick(const RampConfig &config);
+    int beats() const { return m_beats; }
+    int beatsIntoRamp() const { return std::max(0, m_beats - 1 - m_rampStartBeat); }
+    double secondsIntoRamp() const {
+        return countingIn() ? 0.0 : static_cast<double>(m_ticks - m_rampStartTick) / m_rate;
+    }
+    // Still in the bar before the ramp starts.
+    bool countingIn() const { return m_beats - 1 < m_rampStartBeat; }
+
+private:
+    int m_rate;
+    qint64 m_leadIn;
+    qint64 m_untilBeat = 0;
+    qint64 m_ticks = 0;
+    int m_beats = 0;
+    qint64 m_interval = 0;
+    qint64 m_sinceBeat = 0;
+    int m_nextSubdivision = 1;
+    int m_rampStartBeat = 0;
+    qint64 m_rampStartTick = 0;
+    int m_mode = -1;
+    bool m_byTime = false;
+    bool m_started = false;
+};
 
 class Backend : public QObject {
     Q_OBJECT
@@ -19,50 +89,123 @@ class Backend : public QObject {
     Q_PROPERTY(int bar READ bar NOTIFY barChanged)
     Q_PROPERTY(int rampMode READ rampMode NOTIFY rampModeChanged)
     Q_PROPERTY(int rampBars READ rampBars WRITE setRampBars NOTIFY rampBarsChanged)
+    Q_PROPERTY(bool rampByTime READ rampByTime NOTIFY rampByTimeChanged)
+    Q_PROPERTY(int rampSeconds READ rampSeconds WRITE setRampSeconds NOTIFY rampSecondsChanged)
+    Q_PROPERTY(QString rampTimeLabel READ rampTimeLabel NOTIFY rampSecondsChanged)
+    Q_PROPERTY(int stepSeconds READ stepSeconds NOTIFY stepSecondsChanged)
+    Q_PROPERTY(QString stepTimeLabel READ stepTimeLabel NOTIFY stepSecondsChanged)
     Q_PROPERTY(int stepBpm READ stepBpm WRITE setStepBpm NOTIFY stepBpmChanged)
     Q_PROPERTY(int barsPerStep READ barsPerStep WRITE setBarsPerStep NOTIFY barsPerStepChanged)
+    Q_PROPERTY(int subdivision READ subdivision NOTIFY subdivisionChanged)
+    Q_PROPERTY(int accents READ accents NOTIFY accentsChanged)
+    Q_PROPERTY(int volume READ volume NOTIFY volumeChanged)
+    Q_PROPERTY(int sound READ sound NOTIFY soundChanged)
+    Q_PROPERTY(double rampFraction READ rampFraction NOTIFY rampProgressChanged)
+    Q_PROPERTY(int rampRemaining READ rampRemaining NOTIFY rampProgressChanged)
     Q_PROPERTY(int pulse READ pulse NOTIFY pulseChanged)
     Q_PROPERTY(QString rampModeName READ rampModeName NOTIFY rampModeChanged)
+    Q_PROPERTY(bool glass READ glass NOTIFY glassChanged)
+    Q_PROPERTY(int visualization READ visualization NOTIFY visualizationChanged)
+    Q_PROPERTY(bool audioFailed READ audioFailed CONSTANT)
+    Q_PROPERTY(int rampEnd READ rampEnd NOTIFY rampEndChanged)
+    Q_PROPERTY(bool countIn READ countIn NOTIFY countInChanged)
+    Q_PROPERTY(bool countingIn READ countingIn NOTIFY countingInChanged)
+    Q_PROPERTY(int presetRevision READ presetRevision NOTIFY presetsChanged)
+    Q_PROPERTY(int configRevision READ configRevision NOTIFY configRevisionChanged)
 
 public:
     enum RampMode { Off = 0, Continuous = 1, Step = 2 };
     Q_ENUM(RampMode)
+    enum RampEnd { Hold = 0, Loop = 1, StopAtEnd = 2 };
+    Q_ENUM(RampEnd)
 
-    explicit Backend(QObject *parent = nullptr);
+    // Settings live in the app's QSettings; tests pass a file of their own.
+    explicit Backend(const QString &settingsFile = {}, QObject *parent = nullptr);
+    ~Backend() override;
 
     bool playing() const { return m_playing; }
     double bpm() const { return m_bpm; }
-    int startBpm() const { return m_startBpm; }
-    int endBpm() const { return m_endBpm; }
-    int beatsPerBar() const { return m_beatsPerBar; }
+    int startBpm() const { return m_config.startBpm; }
+    int endBpm() const { return m_config.endBpm; }
+    int beatsPerBar() const { return m_config.beatsPerBar; }
     int beat() const { return m_beat; }
     int bar() const { return m_bar; }
-    int rampMode() const { return m_rampMode; }
-    int rampBars() const { return m_rampBars; }
-    int stepBpm() const { return m_stepBpm; }
-    int barsPerStep() const { return m_barsPerStep; }
+    int rampMode() const { return m_config.mode; }
+    int rampBars() const { return m_config.rampBars; }
+    bool rampByTime() const { return m_config.byTime; }
+    int rampSeconds() const { return m_config.rampSeconds; }
+    QString rampTimeLabel() const;
+    int stepSeconds() const { return m_config.stepSeconds; }
+    QString stepTimeLabel() const;
+    int stepBpm() const { return m_config.stepBpm; }
+    int barsPerStep() const { return m_config.barsPerStep; }
+    int subdivision() const { return m_config.subdivision; }
+    int accents() const { return m_config.accents; }
+    int volume() const { return m_volume; }
+    int sound() const { return m_sound; }
+    double rampFraction() const { return m_progress.fraction; }
+    int rampRemaining() const { return m_progress.remaining; }
     int pulse() const { return m_pulse; }
     QString rampModeName() const;
+    bool glass() const { return m_glass; }
+    // How the beats are drawn: Balls, Pendulum, Ring or Pulse.
+    enum Visualization { Balls = 0, Pendulum = 1, Ring = 2, Pulse = 3 };
+    Q_ENUM(Visualization)
+    int visualization() const { return m_visualization; }
+    bool audioFailed() const { return m_audioFailed; }
+    int rampEnd() const { return m_config.rampEnd; }
+    bool countIn() const { return m_config.countIn; }
+    bool countingIn() const { return m_countingIn; }
+    int presetRevision() const { return m_presetRevision; }
+    int configRevision() const { return m_configRevision; }
+    const RampConfig &config() const { return m_config; }
 
     void setStartBpm(int bpm);
     void setEndBpm(int bpm);
     void setBeatsPerBar(int beats);
     void setRampBars(int bars);
+    void setRampSeconds(int seconds);
+    void setStepSeconds(int seconds);
     void setStepBpm(int step);
     void setBarsPerStep(int bars);
-
-    // Pure ramp math for tests: bpm after beatIndex completed beats (0 = first beat).
-    Q_INVOKABLE double bpmAtBeat(int beatIndex) const;
+    void setSubdivision(int clicks);
+    void setAccents(int mask);
+    void setVolume(int percent);
+    void setSound(int sound);
+    void setRampEnd(int end);
+    void setCountIn(bool countIn);
 
     Q_INVOKABLE void togglePlay();
     Q_INVOKABLE void stop();
     Q_INVOKABLE void cycleRampMode();
+    Q_INVOKABLE void setRampMode(int mode);
+    Q_INVOKABLE void cycleRampEnd();
+    Q_INVOKABLE void toggleCountIn();
+    Q_INVOKABLE void toggleRampByTime();
+    Q_INVOKABLE void toggleGlass();
+    Q_INVOKABLE void cycleVisualization();
     Q_INVOKABLE void nudgeStartBpm(int delta);
     Q_INVOKABLE void nudgeEndBpm(int delta);
     Q_INVOKABLE void nudgeBeatsPerBar(int delta);
     Q_INVOKABLE void nudgeRampBars(int delta);
+    Q_INVOKABLE void nudgeRampSeconds(int delta);
+    Q_INVOKABLE void nudgeStepSeconds(int delta);
     Q_INVOKABLE void nudgeStepBpm(int delta);
     Q_INVOKABLE void nudgeBarsPerStep(int delta);
+    // The start tempo follows the taps: the average of the last few gaps.
+    Q_INVOKABLE void tap();
+    void tapAt(qint64 ms);
+    Q_INVOKABLE void toggleAccent(int beatIndex);
+    Q_INVOKABLE void cycleSubdivision();
+    Q_INVOKABLE void nudgeSubdivision(int delta);
+    Q_INVOKABLE void nudgeSound(int delta);
+    Q_INVOKABLE void cycleSound();
+    Q_INVOKABLE void nudgeVolume(int delta);
+    Q_INVOKABLE QVariantMap preset(int slot) const;
+    Q_INVOKABLE void savePreset(int slot);
+    // Whether the settings now are the ones this slot holds.
+    Q_INVOKABLE bool presetIsCurrent(int slot) const;
+    Q_INVOKABLE void loadPreset(int slot);
 
 signals:
     void playingChanged();
@@ -74,43 +217,88 @@ signals:
     void barChanged();
     void rampModeChanged();
     void rampBarsChanged();
+    void rampByTimeChanged();
+    void rampSecondsChanged();
+    void stepSecondsChanged();
     void stepBpmChanged();
     void barsPerStepChanged();
+    void subdivisionChanged();
+    void accentsChanged();
+    void volumeChanged();
+    void soundChanged();
+    void rampProgressChanged();
     void pulseChanged();
+    void glassChanged();
+    void visualizationChanged();
+    void presetsChanged();
+    void rampEndChanged();
+    void countInChanged();
+    void countingInChanged();
+    // The ramp has reached its end tempo.
+    void rampFinished();
+    // A tap of the tempo, and how many in a row so far.
+    void tapped(int count);
+    void configRevisionChanged();
 
 private:
-    static int clampBpm(int bpm);
-    void setBpm(double bpm);
-    void refreshBpmFromRamp();
-    void onBeat();
-    void scheduleNext();
+    std::unique_ptr<QSettings> settings() const;
+    QVariantMap settingsMap() const;
+    void applySettings(const QVariantMap &values);
+    void saveSettings();
+    void setRampByTime(bool byTime);
+    void configChanged();
+    void showPosition(int beats, int beatsIntoRamp, double secondsIntoRamp, bool countingIn);
+    void onTick();
+    void updateAudioConfig();
     void ensureAudio();
-    void playClick(bool accent);
-    QByteArray makeClick(bool accent) const;
 
+    QString m_settingsFile;
+    RampConfig m_config;
     bool m_playing = false;
     double m_bpm = 80.0;
-    int m_startBpm = 80;
-    int m_endBpm = 120;
-    int m_beatsPerBar = 4;
     int m_beat = 1;
     int m_bar = 1;
-    int m_rampMode = Off;
-    int m_rampBars = 16;
-    int m_stepBpm = 2;
-    int m_barsPerStep = 4;
+    int m_beats = 0;
+    RampProgress m_progress;
     int m_pulse = 0;
-    int m_beatIndex = 0;
+    bool m_countingIn = false;
+    bool m_stopAtEnd = false;
+    bool m_glass = true;
+    int m_visualization = Balls;
+    int m_presetRevision = 0;
+    int m_configRevision = 0;
+    std::array<QVariantMap, 5> m_presets;
 
-    QElapsedTimer m_clock;
-    qint64 m_nextBeatUs = 0;
+    int m_volume = 85;
+    int m_sound = 0;
+    QList<qint64> m_taps;
+    int m_tapCount = 0;
+    QElapsedTimer m_tapClock;
+
+    // What the clicks have reached, as rendered: shown once the output has
+    // played it, m_latencyMs later, so the beats on screen land with the sound.
+    struct Position {
+        qint64 at;
+        int beats;
+        int beatsIntoRamp;
+        double secondsIntoRamp;
+        bool countingIn;
+    };
+    QList<Position> m_rendered;
+    qint64 m_latencyMs = 0;
+
     QTimer m_timer;
+    QTimer m_saveTimer;
+    // Without audio the beats follow this clock instead, so the metronome
+    // still shows them.
+    QElapsedTimer m_clock;
+    qint64 m_clockTicks = 0;
+    BeatClock m_silentClock{1000, 0};
 
     QAudioFormat m_format;
     QAudioSink *m_sink = nullptr;
-    QBuffer m_clickBuffer;
-    QByteArray m_accentClick;
-    QByteArray m_normalClick;
+    std::unique_ptr<ClickAudioGenerator> m_audioSource;
     bool m_audioReady = false;
     bool m_audioDisabled = false;
+    bool m_audioFailed = false;
 };

@@ -1,6 +1,7 @@
 // tempo — practice metronome with tempo ramps.
 
 #include <QGuiApplication>
+#include <QFontDatabase>
 #include <QIcon>
 #include <QKeySequence>
 #include <QQmlApplicationEngine>
@@ -15,9 +16,14 @@
 #include "translator.h"
 
 int main(int argc, char *argv[]) {
+    // Needed so a glass (translucent) window can show the desktop behind it.
+    QQuickWindow::setDefaultAlphaBuffer(true);
+
     QGuiApplication app(argc, argv);
     app.setApplicationName("tempo");
+    app.setOrganizationName("Tempo");
     app.setApplicationVersion("0.1.0");
+    QGuiApplication::setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
 
     // Matches the window to tempo.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers

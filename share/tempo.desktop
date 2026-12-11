@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Tempo
-Name[da]=Tempo
+Name[nb]=Tempo
 Comment=Practice metronome with smooth tempo ramps
-Comment[da]=Øvelsesmetronom med jævne tempoændringer
+Comment[nb]=Øvingsmetronom med jevne tempovekslinger
 Exec=tempo
 Icon=tempo
 Terminal=false

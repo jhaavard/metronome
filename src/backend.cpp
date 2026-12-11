@@ -1,23 +1,449 @@
 #include "backend.h"
 
-#include <QIODevice>
 #include <QMediaDevices>
+#include <QSettings>
+#include <QSpan>
 #include <QtMath>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <type_traits>
 
-Backend::Backend(QObject *parent) : QObject(parent) {
+double tempoAt(const RampConfig &c, int beatsIn, double secondsIn) {
+    beatsIn = std::max(0, beatsIn);
+    secondsIn = std::max(0.0, secondsIn);
+    const int beatsPerBar = std::max(1, c.beatsPerBar);
+    if (c.mode == Backend::Continuous) {
+        const double progress = c.byTime
+            ? secondsIn / std::max(1, c.rampSeconds)
+            : static_cast<double>(beatsIn) / std::max(1, c.rampBars * beatsPerBar);
+        return c.startBpm + (c.endBpm - c.startBpm) * std::min(1.0, progress);
+    }
+    if (c.mode == Backend::Step) {
+        // After every interval, move stepBpm toward the end tempo and stay there.
+        const qint64 steps = c.byTime
+            ? static_cast<qint64>(secondsIn / std::max(1, c.stepSeconds))
+            : beatsIn / beatsPerBar / std::max(1, c.barsPerStep);
+        const qint64 moved = std::min<qint64>(steps * c.stepBpm, std::abs(c.endBpm - c.startBpm));
+        return c.startBpm + (c.endBpm >= c.startBpm ? moved : -moved);
+    }
+    return c.startBpm;
+}
+
+RampProgress rampProgress(const RampConfig &c, int beatsIn, double secondsIn) {
+    if (c.mode != Backend::Continuous && c.mode != Backend::Step)
+        return {};
+    const int beatsPerBar = std::max(1, c.beatsPerBar);
+    const int steps = (std::abs(c.endBpm - c.startBpm) + c.stepBpm - 1) / std::max(1, c.stepBpm);
+    if (c.byTime) {
+        const double total = c.mode == Backend::Continuous ? c.rampSeconds : steps * c.stepSeconds;
+        const double left = std::max(0.0, total - std::max(0.0, secondsIn));
+        return {total > 0 ? left / total : 0.0, static_cast<int>(std::ceil(left))};
+    }
+    const int totalBeats = (c.mode == Backend::Continuous ? c.rampBars : steps * c.barsPerStep) * beatsPerBar;
+    const int left = std::max(0, totalBeats - std::max(0, beatsIn));
+    return {totalBeats > 0 ? static_cast<double>(left) / totalBeats : 0.0, (left + beatsPerBar - 1) / beatsPerBar};
+}
+
+void BeatClock::restart() {
+    m_untilBeat = m_leadIn;
+    m_ticks = 0;
+    m_beats = 0;
+    m_interval = 0;
+    m_sinceBeat = 0;
+    m_nextSubdivision = 1;
+    m_rampStartBeat = 0;
+    m_rampStartTick = 0;
+    m_mode = -1;
+    m_byTime = false;
+    m_started = false;
+}
+
+BeatClock::Event BeatClock::tick(const RampConfig &config) {
+    if (!m_started) {
+        // A count-in is a bar before the ramp's first beat.
+        m_started = true;
+        m_rampStartBeat = config.countIn ? std::max(1, config.beatsPerBar) : 0;
+    } else if (!countingIn() && (config.mode != m_mode || config.byTime != m_byTime)) {
+        // A new mode starts its ramp on the next beat.
+        m_rampStartBeat = m_beats;
+    }
+    m_mode = config.mode;
+    m_byTime = config.byTime;
+
+    Event event = None;
+    if (m_untilBeat <= 0) {
+        ++m_beats;
+        event = Beat;
+        if (m_beats - 1 == m_rampStartBeat) {
+            m_rampStartTick = m_ticks;
+        } else if (config.rampEnd == Backend::Loop && config.mode != Backend::Off && !countingIn()
+                   && rampProgress(config, beatsIntoRamp(), secondsIntoRamp()).remaining == 0) {
+            // Through the ramp: start it again from this beat.
+            m_rampStartBeat = m_beats - 1;
+            m_rampStartTick = m_ticks;
+        }
+        const double bpm = std::max(1.0, tempoAt(config, beatsIntoRamp(), secondsIntoRamp()));
+        m_interval = std::llround(60.0 * m_rate / bpm);
+        m_untilBeat = m_interval;
+        m_sinceBeat = 0;
+        m_nextSubdivision = 1;
+    } else if (m_beats > 0 && m_nextSubdivision < config.subdivision
+               && m_sinceBeat * config.subdivision >= m_nextSubdivision * m_interval) {
+        // Evenly between this beat and the next.
+        ++m_nextSubdivision;
+        event = Subdivision;
+    }
+    --m_untilBeat;
+    ++m_sinceBeat;
+    // Ramp time counts from the first beat, not from the lead-in.
+    if (m_beats > 0)
+        ++m_ticks;
+    return event;
+}
+
+namespace {
+
+enum ClickKind { Accent, Normal, Offbeat };
+
+// One sample of a click, or NaN once it has ended. The sounds are Beep (a
+// short sine) and Wood (two inharmonic partials, like a block); an accent is
+// louder, a subdivision quieter.
+double clickSample(int sound, ClickKind kind, int position, int rate) {
+    const double t = static_cast<double>(position) / rate;
+    const double level = kind == Accent ? 1.0 : kind == Normal ? 0.64 : 0.36;
+    switch (sound) {
+    case 1: {
+        if (t > 0.045)
+            return std::nan("");
+        const double f = kind == Accent ? 1050.0 : 1400.0;
+        return 0.4 * level * std::exp(-t * 110.0)
+            * (std::sin(2.0 * M_PI * f * t) + 0.5 * std::sin(2.0 * M_PI * f * 2.76 * t));
+    }
+    default: {
+        if (t > (kind == Accent ? 0.035 : 0.025))
+            return std::nan("");
+        const double f = kind == Accent ? 1760.0 : 880.0;
+        return 0.55 * level * std::exp(-t * (kind == Accent ? 55.0 : 70.0)) * std::sin(2.0 * M_PI * f * t);
+    }
+    }
+}
+
+} // namespace
+
+class ClickAudioGenerator {
+public:
+    explicit ClickAudioGenerator(const QAudioFormat &format)
+        // A lead-in of one callback period, so the first click never lands in a
+        // buffer that was already being rendered when Start was pressed.
+        : m_format(format), m_clock(format.sampleRate(), std::max(1, format.sampleRate() / 20)) {}
+
+    bool start(QAudioSink *sink) {
+        switch (m_format.sampleFormat()) {
+        case QAudioFormat::UInt8:
+            sink->start([this](QSpan<quint8> samples) { render(samples); });
+            break;
+        case QAudioFormat::Int16:
+            sink->start([this](QSpan<qint16> samples) { render(samples); });
+            break;
+        case QAudioFormat::Int32:
+            sink->start([this](QSpan<qint32> samples) { render(samples); });
+            break;
+        case QAudioFormat::Float:
+            sink->start([this](QSpan<float> samples) { render(samples); });
+            break;
+        default:
+            return false;
+        }
+        return sink->error() == QtAudio::NoError && sink->state() != QtAudio::StoppedState;
+    }
+
+    void setConfig(const RampConfig &c) {
+        m_startBpm.store(c.startBpm, std::memory_order_relaxed);
+        m_endBpm.store(c.endBpm, std::memory_order_relaxed);
+        m_beatsPerBar.store(c.beatsPerBar, std::memory_order_relaxed);
+        m_rampMode.store(c.mode, std::memory_order_relaxed);
+        m_rampBars.store(c.rampBars, std::memory_order_relaxed);
+        m_rampByTime.store(c.byTime, std::memory_order_relaxed);
+        m_rampSeconds.store(c.rampSeconds, std::memory_order_relaxed);
+        m_stepSeconds.store(c.stepSeconds, std::memory_order_relaxed);
+        m_stepBpm.store(c.stepBpm, std::memory_order_relaxed);
+        m_barsPerStep.store(c.barsPerStep, std::memory_order_relaxed);
+        m_subdivision.store(c.subdivision, std::memory_order_relaxed);
+        m_accents.store(c.accents, std::memory_order_relaxed);
+    }
+
+    void setSound(int sound) { m_sound.store(sound, std::memory_order_relaxed); }
+
+    void startMetronome() {
+        m_beatCount.store(0, std::memory_order_relaxed);
+        m_beatsIntoRamp.store(0, std::memory_order_relaxed);
+        m_secondsIntoRamp.store(0, std::memory_order_relaxed);
+        m_countingIn.store(false, std::memory_order_relaxed);
+        m_generation.fetch_add(1, std::memory_order_acq_rel);
+        m_playing.store(true, std::memory_order_release);
+    }
+
+    void stopMetronome() {
+        m_playing.store(false, std::memory_order_release);
+        m_generation.fetch_add(1, std::memory_order_acq_rel);
+    }
+
+    // Where the clicks are, as of the last buffer rendered.
+    int beatCount() const { return m_beatCount.load(std::memory_order_acquire); }
+    int beatsIntoRamp() const { return m_beatsIntoRamp.load(std::memory_order_acquire); }
+    double secondsIntoRamp() const { return m_secondsIntoRamp.load(std::memory_order_acquire); }
+    bool countingIn() const { return m_countingIn.load(std::memory_order_acquire); }
+
+private:
+    RampConfig loadConfig() const {
+        RampConfig c;
+        c.startBpm = m_startBpm.load(std::memory_order_relaxed);
+        c.endBpm = m_endBpm.load(std::memory_order_relaxed);
+        c.beatsPerBar = std::max(1, m_beatsPerBar.load(std::memory_order_relaxed));
+        c.mode = m_rampMode.load(std::memory_order_relaxed);
+        c.rampBars = m_rampBars.load(std::memory_order_relaxed);
+        c.byTime = m_rampByTime.load(std::memory_order_relaxed);
+        c.rampSeconds = m_rampSeconds.load(std::memory_order_relaxed);
+        c.stepSeconds = m_stepSeconds.load(std::memory_order_relaxed);
+        c.stepBpm = m_stepBpm.load(std::memory_order_relaxed);
+        c.barsPerStep = m_barsPerStep.load(std::memory_order_relaxed);
+        c.subdivision = m_subdivision.load(std::memory_order_relaxed);
+        c.accents = m_accents.load(std::memory_order_relaxed);
+        return c;
+    }
+
+    template<typename T>
+    void render(QSpan<T> samples) {
+        std::fill(samples.begin(), samples.end(), silence<T>());
+        if (!m_playing.load(std::memory_order_acquire))
+            return;
+
+        const int generation = m_generation.load(std::memory_order_acquire);
+        if (generation != m_audioGeneration) {
+            m_audioGeneration = generation;
+            m_clock.restart();
+            m_clickPosition = -1;
+        }
+
+        // One snapshot of the settings per buffer.
+        const RampConfig config = loadConfig();
+        const int channels = std::max(1, m_format.channelCount());
+        const qsizetype frameCount = samples.size() / channels;
+        const int sampleRate = m_format.sampleRate();
+        const int sound = m_sound.load(std::memory_order_relaxed);
+        for (qsizetype frame = 0; frame < frameCount; ++frame) {
+            const BeatClock::Event event = m_clock.tick(config);
+            if (event != BeatClock::None) {
+                const int inBar = (m_clock.beats() - 1) % config.beatsPerBar;
+                m_clickKind = event == BeatClock::Subdivision ? Offbeat
+                            : (config.accents >> inBar) & 1 ? Accent : Normal;
+                m_clickPosition = 0;
+            }
+
+            double value = 0.0;
+            if (m_clickPosition >= 0) {
+                value = clickSample(sound, m_clickKind, m_clickPosition++, sampleRate);
+                if (std::isnan(value)) {
+                    value = 0.0;
+                    m_clickPosition = -1;
+                }
+            }
+
+            const T sample = convert<T>(value);
+            for (int channel = 0; channel < channels; ++channel)
+                samples[frame * channels + channel] = sample;
+        }
+
+        m_beatsIntoRamp.store(m_clock.beatsIntoRamp(), std::memory_order_relaxed);
+        m_secondsIntoRamp.store(m_clock.secondsIntoRamp(), std::memory_order_relaxed);
+        m_countingIn.store(m_clock.countingIn(), std::memory_order_relaxed);
+        m_beatCount.store(m_clock.beats(), std::memory_order_release);
+    }
+
+    template<typename T>
+    static T silence() {
+        if constexpr (std::is_same_v<T, quint8>)
+            return 128;
+        return T{};
+    }
+
+    template<typename T>
+    static T convert(double value) {
+        if constexpr (std::is_same_v<T, float>)
+            return static_cast<float>(value);
+        else if constexpr (std::is_same_v<T, quint8>)
+            return static_cast<quint8>(std::clamp(value * 127.0 + 128.0, 0.0, 255.0));
+        else if constexpr (std::is_same_v<T, qint16>)
+            return static_cast<qint16>(value * 32767.0);
+        else
+            return static_cast<qint32>(value * 2147483647.0);
+    }
+
+    QAudioFormat m_format;
+    std::atomic<int> m_startBpm{80};
+    std::atomic<int> m_endBpm{120};
+    std::atomic<int> m_beatsPerBar{4};
+    std::atomic<int> m_rampMode{Backend::Off};
+    std::atomic<int> m_rampBars{16};
+    std::atomic<bool> m_rampByTime{false};
+    std::atomic<int> m_rampSeconds{300};
+    std::atomic<int> m_stepSeconds{5};
+    std::atomic<int> m_stepBpm{2};
+    std::atomic<int> m_barsPerStep{4};
+    std::atomic<int> m_subdivision{1};
+    std::atomic<int> m_accents{1};
+    std::atomic<int> m_sound{0};
+    std::atomic<bool> m_playing{false};
+    std::atomic<int> m_generation{0};
+    std::atomic<int> m_beatCount{0};
+    std::atomic<int> m_beatsIntoRamp{0};
+    std::atomic<double> m_secondsIntoRamp{0};
+    std::atomic<bool> m_countingIn{false};
+    // Only the audio thread touches these.
+    BeatClock m_clock;
+    int m_audioGeneration = 0;
+    int m_clickPosition = -1;
+    ClickKind m_clickKind = Normal;
+};
+
+namespace {
+
+// The settings a preset holds, and that are kept between runs.
+const QStringList &configKeys() {
+    static const QStringList keys{"startBpm", "endBpm", "beatsPerBar", "rampMode", "rampByTime", "rampBars",
+                                  "rampSeconds", "stepSeconds", "stepBpm", "barsPerStep", "subdivision",
+                                  "accents", "rampEnd", "countIn"};
+    return keys;
+}
+
+} // namespace
+
+Backend::Backend(const QString &settingsFile, QObject *parent) : QObject(parent), m_settingsFile(settingsFile) {
+    auto stored = settings();
+    for (int i = 0; i < static_cast<int>(m_presets.size()); ++i) {
+        stored->beginGroup(QStringLiteral("presets/%1").arg(i + 1));
+        if (stored->value(QStringLiteral("saved"), false).toBool()) {
+            QVariantMap saved{{QStringLiteral("saved"), true}};
+            for (const QString &key : configKeys())
+                if (stored->contains(key))
+                    saved.insert(key, stored->value(key));
+            m_presets[static_cast<size_t>(i)] = saved;
+        }
+        stored->endGroup();
+    }
+
+    // Whatever was set when the app last closed.
+    stored->beginGroup(QStringLiteral("current"));
+    QVariantMap current;
+    for (const QString &key : stored->childKeys())
+        current.insert(key, stored->value(key));
+    stored->endGroup();
+    applySettings(current);
+    m_glass = current.value(QStringLiteral("glass"), m_glass).toBool();
+    m_volume = std::clamp(current.value(QStringLiteral("volume"), m_volume).toInt(), 0, 100);
+    m_sound = std::clamp(current.value(QStringLiteral("sound"), m_sound).toInt(), 0, 1);
+    m_visualization = std::clamp(current.value(QStringLiteral("visualization"), m_visualization).toInt(),
+                                 int(Balls), int(Pulse));
+    stored.reset();
+
+    m_saveTimer.setSingleShot(true);
+    m_saveTimer.setInterval(500);
+    connect(&m_saveTimer, &QTimer::timeout, this, &Backend::saveSettings);
+
     m_timer.setTimerType(Qt::PreciseTimer);
-    m_timer.setSingleShot(true);
-    connect(&m_timer, &QTimer::timeout, this, &Backend::onBeat);
+    m_timer.setInterval(10);
+    connect(&m_timer, &QTimer::timeout, this, &Backend::onTick);
 
     // Offscreen / CI runs have no usable audio device; skip clicks there.
-    m_audioDisabled = qEnvironmentVariableIsSet("QT_QPA_PLATFORM")
-        && qEnvironmentVariable("QT_QPA_PLATFORM") == QLatin1String("offscreen");
+    m_audioDisabled = qEnvironmentVariable("QT_QPA_PLATFORM") == QLatin1String("offscreen");
+
+    // Open the output stream while the app is idle. Starting it on the first
+    // beat can take long enough for the click to be lost on some audio servers.
+    ensureAudio();
+    configChanged();
+    m_saveTimer.stop();
+}
+
+Backend::~Backend() {
+    if (m_saveTimer.isActive())
+        saveSettings();
+    // The audio callback captures m_audioSource, so stop it before the owned
+    // generator is destroyed with the rest of this object.
+    if (m_sink)
+        m_sink->stop();
+}
+
+std::unique_ptr<QSettings> Backend::settings() const {
+    if (m_settingsFile.isEmpty())
+        return std::make_unique<QSettings>();
+    return std::make_unique<QSettings>(m_settingsFile, QSettings::IniFormat);
+}
+
+QVariantMap Backend::settingsMap() const {
+    return {
+        {QStringLiteral("startBpm"), m_config.startBpm},
+        {QStringLiteral("endBpm"), m_config.endBpm},
+        {QStringLiteral("beatsPerBar"), m_config.beatsPerBar},
+        {QStringLiteral("rampMode"), m_config.mode},
+        {QStringLiteral("rampByTime"), m_config.byTime},
+        {QStringLiteral("rampBars"), m_config.rampBars},
+        {QStringLiteral("rampSeconds"), m_config.rampSeconds},
+        {QStringLiteral("stepSeconds"), m_config.stepSeconds},
+        {QStringLiteral("stepBpm"), m_config.stepBpm},
+        {QStringLiteral("barsPerStep"), m_config.barsPerStep},
+        {QStringLiteral("subdivision"), m_config.subdivision},
+        {QStringLiteral("accents"), m_config.accents},
+        {QStringLiteral("rampEnd"), m_config.rampEnd},
+        {QStringLiteral("countIn"), m_config.countIn},
+    };
+}
+
+void Backend::applySettings(const QVariantMap &values) {
+    auto get = [&](const char *key, int fallback) { return values.value(QLatin1String(key), fallback).toInt(); };
+    setRampMode(get("rampMode", m_config.mode));
+    setRampByTime(values.value(QStringLiteral("rampByTime"), m_config.byTime).toBool());
+    setStartBpm(get("startBpm", m_config.startBpm));
+    setEndBpm(get("endBpm", m_config.endBpm));
+    setBeatsPerBar(get("beatsPerBar", m_config.beatsPerBar));
+    setRampBars(get("rampBars", m_config.rampBars));
+    setRampSeconds(get("rampSeconds", m_config.rampSeconds));
+    setStepSeconds(get("stepSeconds", m_config.stepSeconds));
+    setStepBpm(get("stepBpm", m_config.stepBpm));
+    setBarsPerStep(get("barsPerStep", m_config.barsPerStep));
+    setSubdivision(get("subdivision", m_config.subdivision));
+    setAccents(get("accents", m_config.accents));
+    setRampEnd(get("rampEnd", m_config.rampEnd));
+    setCountIn(values.value(QStringLiteral("countIn"), m_config.countIn).toBool());
+}
+
+void Backend::saveSettings() {
+    m_saveTimer.stop();
+    auto stored = settings();
+    stored->beginGroup(QStringLiteral("current"));
+    const QVariantMap values = settingsMap();
+    for (auto it = values.cbegin(); it != values.cend(); ++it)
+        stored->setValue(it.key(), it.value());
+    stored->setValue(QStringLiteral("glass"), m_glass);
+    stored->setValue(QStringLiteral("volume"), m_volume);
+    stored->setValue(QStringLiteral("sound"), m_sound);
+    stored->setValue(QStringLiteral("visualization"), m_visualization);
+    stored->endGroup();
+}
+
+// Every change to the settings: the clicks follow it, it is saved, and while
+// stopped the display shows where the next start begins.
+void Backend::configChanged() {
+    ++m_configRevision;
+    emit configRevisionChanged();
+    updateAudioConfig();
+    m_saveTimer.start();
+    if (!m_playing)
+        showPosition(0, 0, 0, false);
 }
 
 QString Backend::rampModeName() const {
-    switch (m_rampMode) {
+    switch (m_config.mode) {
     case Continuous:
         return QStringLiteral("continuous");
     case Step:
@@ -27,126 +453,194 @@ QString Backend::rampModeName() const {
     }
 }
 
-int Backend::clampBpm(int bpm) {
-    return std::clamp(bpm, 30, 300);
+static QString minutesAndSeconds(int total) {
+    total = std::max(1, total);
+    return QStringLiteral("%1:%2").arg(total / 60).arg(total % 60, 2, 10, QLatin1Char('0'));
 }
 
-void Backend::setBpm(double bpm) {
-    bpm = std::clamp(bpm, 30.0, 300.0);
-    if (qFuzzyCompare(m_bpm, bpm))
-        return;
-    m_bpm = bpm;
-    emit bpmChanged();
-}
+QString Backend::rampTimeLabel() const { return minutesAndSeconds(m_config.rampSeconds); }
+QString Backend::stepTimeLabel() const { return minutesAndSeconds(m_config.stepSeconds); }
 
-void Backend::setStartBpm(int bpm) {
-    bpm = clampBpm(bpm);
-    if (m_startBpm == bpm)
-        return;
-    m_startBpm = bpm;
-    emit startBpmChanged();
-    if (!m_playing || m_rampMode == Off)
-        refreshBpmFromRamp();
-}
-
-void Backend::setEndBpm(int bpm) {
-    bpm = clampBpm(bpm);
-    if (m_endBpm == bpm)
-        return;
-    m_endBpm = bpm;
-    emit endBpmChanged();
-}
-
-void Backend::setBeatsPerBar(int beats) {
-    beats = std::clamp(beats, 1, 12);
-    if (m_beatsPerBar == beats)
-        return;
-    m_beatsPerBar = beats;
-    emit beatsPerBarChanged();
-    if (m_beat > m_beatsPerBar) {
-        m_beat = m_beatsPerBar;
-        emit beatChanged();
-    }
-}
-
-void Backend::setRampBars(int bars) {
-    bars = std::clamp(bars, 1, 256);
-    if (m_rampBars == bars)
-        return;
-    m_rampBars = bars;
-    emit rampBarsChanged();
-}
-
-void Backend::setStepBpm(int step) {
-    step = std::clamp(step, 1, 30);
-    if (m_stepBpm == step)
-        return;
-    m_stepBpm = step;
-    emit stepBpmChanged();
-}
-
-void Backend::setBarsPerStep(int bars) {
-    bars = std::clamp(bars, 1, 64);
-    if (m_barsPerStep == bars)
-        return;
-    m_barsPerStep = bars;
-    emit barsPerStepChanged();
-}
-
-double Backend::bpmAtBeat(int beatIndex) const {
-    beatIndex = std::max(0, beatIndex);
-    if (m_rampMode == Off)
-        return m_startBpm;
-
-    if (m_rampMode == Continuous) {
-        const int totalBeats = std::max(1, m_rampBars * m_beatsPerBar);
-        const double progress = std::min(1.0, static_cast<double>(beatIndex) / totalBeats);
-        return m_startBpm + (m_endBpm - m_startBpm) * progress;
+// Each setter clamps, and does nothing more when the value stays the same.
+#define TEMPO_SETTER(name, field, low, high, signal) \
+    void Backend::name(int value) {                  \
+        value = std::clamp(value, low, high);        \
+        if (m_config.field == value)                 \
+            return;                                  \
+        m_config.field = value;                      \
+        emit signal();                               \
+        configChanged();                             \
     }
 
-    // Step: after every barsPerStep completed bars, move stepBpm toward end.
-    const int completedBars = beatIndex / m_beatsPerBar;
-    const int steps = completedBars / m_barsPerStep;
-    const int direction = m_endBpm >= m_startBpm ? 1 : -1;
-    const int candidate = m_startBpm + direction * steps * m_stepBpm;
-    if (direction > 0)
-        return std::min(candidate, m_endBpm);
-    return std::max(candidate, m_endBpm);
-}
+TEMPO_SETTER(setStartBpm, startBpm, 30, 300, startBpmChanged)
+TEMPO_SETTER(setEndBpm, endBpm, 30, 300, endBpmChanged)
+TEMPO_SETTER(setBeatsPerBar, beatsPerBar, 1, 12, beatsPerBarChanged)
+TEMPO_SETTER(setRampBars, rampBars, 1, 256, rampBarsChanged)
+TEMPO_SETTER(setRampSeconds, rampSeconds, 15, 60 * 60, rampSecondsChanged)
+TEMPO_SETTER(setStepSeconds, stepSeconds, 1, 60 * 60, stepSecondsChanged)
+TEMPO_SETTER(setStepBpm, stepBpm, 1, 30, stepBpmChanged)
+TEMPO_SETTER(setBarsPerStep, barsPerStep, 1, 64, barsPerStepChanged)
+TEMPO_SETTER(setSubdivision, subdivision, 1, 6, subdivisionChanged)
+TEMPO_SETTER(setAccents, accents, 0, (1 << 12) - 1, accentsChanged)
+#undef TEMPO_SETTER
 
-void Backend::refreshBpmFromRamp() {
-    setBpm(bpmAtBeat(m_beatIndex));
-}
-
-void Backend::nudgeStartBpm(int delta) {
-    setStartBpm(m_startBpm + delta);
-}
-
-void Backend::nudgeEndBpm(int delta) {
-    setEndBpm(m_endBpm + delta);
-}
-
-void Backend::nudgeBeatsPerBar(int delta) {
-    setBeatsPerBar(m_beatsPerBar + delta);
-}
-
-void Backend::nudgeRampBars(int delta) {
-    setRampBars(m_rampBars + delta);
-}
-
-void Backend::nudgeStepBpm(int delta) {
-    setStepBpm(m_stepBpm + delta);
-}
-
-void Backend::nudgeBarsPerStep(int delta) {
-    setBarsPerStep(m_barsPerStep + delta);
-}
-
-void Backend::cycleRampMode() {
-    m_rampMode = (m_rampMode + 1) % 3;
+void Backend::setRampMode(int mode) {
+    mode = std::clamp(mode, int(Off), int(Step));
+    if (m_config.mode == mode)
+        return;
+    m_config.mode = mode;
     emit rampModeChanged();
-    if (!m_playing)
-        refreshBpmFromRamp();
+    configChanged();
+}
+
+void Backend::setRampEnd(int end) {
+    end = std::clamp(end, int(Hold), int(StopAtEnd));
+    if (m_config.rampEnd == end)
+        return;
+    m_config.rampEnd = end;
+    emit rampEndChanged();
+    configChanged();
+}
+
+void Backend::setCountIn(bool countIn) {
+    if (m_config.countIn == countIn)
+        return;
+    m_config.countIn = countIn;
+    emit countInChanged();
+    configChanged();
+}
+
+void Backend::cycleRampEnd() { setRampEnd((m_config.rampEnd + 1) % 3); }
+void Backend::toggleCountIn() { setCountIn(!m_config.countIn); }
+
+void Backend::setRampByTime(bool byTime) {
+    if (m_config.byTime == byTime)
+        return;
+    m_config.byTime = byTime;
+    emit rampByTimeChanged();
+    configChanged();
+}
+
+void Backend::nudgeStartBpm(int delta) { setStartBpm(m_config.startBpm + delta); }
+void Backend::nudgeEndBpm(int delta) { setEndBpm(m_config.endBpm + delta); }
+void Backend::nudgeBeatsPerBar(int delta) { setBeatsPerBar(m_config.beatsPerBar + delta); }
+void Backend::nudgeRampBars(int delta) { setRampBars(m_config.rampBars + delta); }
+void Backend::nudgeRampSeconds(int delta) { setRampSeconds(m_config.rampSeconds + delta); }
+void Backend::nudgeStepSeconds(int delta) { setStepSeconds(m_config.stepSeconds + delta); }
+void Backend::nudgeStepBpm(int delta) { setStepBpm(m_config.stepBpm + delta); }
+void Backend::nudgeBarsPerStep(int delta) { setBarsPerStep(m_config.barsPerStep + delta); }
+void Backend::toggleAccent(int beatIndex) {
+    if (beatIndex >= 0 && beatIndex < 12)
+        setAccents(m_config.accents ^ (1 << beatIndex));
+}
+void Backend::cycleSubdivision() { setSubdivision(m_config.subdivision % 6 + 1); }
+void Backend::cycleSound() { setSound((m_sound + 1) % 2); }
+void Backend::nudgeSubdivision(int delta) { setSubdivision(m_config.subdivision + delta); }
+void Backend::nudgeSound(int delta) { setSound(((m_sound + delta) % 2 + 2) % 2); }
+void Backend::nudgeVolume(int delta) { setVolume(m_volume + delta); }
+
+void Backend::setVolume(int percent) {
+    percent = std::clamp(percent, 0, 100);
+    if (m_volume == percent)
+        return;
+    m_volume = percent;
+    if (m_sink)
+        m_sink->setVolume(QtAudio::convertVolume(m_volume / 100.0, QtAudio::LogarithmicVolumeScale,
+                                                 QtAudio::LinearVolumeScale));
+    emit volumeChanged();
+    m_saveTimer.start();
+}
+
+void Backend::setSound(int sound) {
+    sound = std::clamp(sound, 0, 1);
+    if (m_sound == sound)
+        return;
+    m_sound = sound;
+    if (m_audioSource)
+        m_audioSource->setSound(m_sound);
+    emit soundChanged();
+    m_saveTimer.start();
+}
+
+void Backend::tap() {
+    if (!m_tapClock.isValid())
+        m_tapClock.start();
+    tapAt(m_tapClock.elapsed());
+}
+
+// A pause of two seconds starts a new count.
+void Backend::tapAt(qint64 ms) {
+    if (!m_taps.isEmpty() && (ms - m_taps.last() > 2000 || ms <= m_taps.last()))
+        m_taps.clear();
+    m_taps << ms;
+    m_tapCount = m_taps.size() == 1 ? 1 : m_tapCount + 1;
+    emit tapped(m_tapCount);
+    while (m_taps.size() > 5)
+        m_taps.removeFirst();
+    if (m_taps.size() < 2)
+        return;
+    const double gap = static_cast<double>(m_taps.last() - m_taps.first()) / (m_taps.size() - 1);
+    setStartBpm(static_cast<int>(std::lround(60000.0 / gap)));
+}
+
+QVariantMap Backend::preset(int slot) const {
+    if (slot < 0 || slot >= static_cast<int>(m_presets.size()))
+        return {};
+    return m_presets[static_cast<size_t>(slot)];
+}
+
+void Backend::savePreset(int slot) {
+    if (slot < 0 || slot >= static_cast<int>(m_presets.size()))
+        return;
+
+    QVariantMap saved = settingsMap();
+    saved.insert(QStringLiteral("saved"), true);
+    m_presets[static_cast<size_t>(slot)] = saved;
+
+    auto stored = settings();
+    stored->beginGroup(QStringLiteral("presets/%1").arg(slot + 1));
+    for (auto it = saved.cbegin(); it != saved.cend(); ++it)
+        stored->setValue(it.key(), it.value());
+    stored->endGroup();
+
+    ++m_presetRevision;
+    emit presetsChanged();
+}
+
+bool Backend::presetIsCurrent(int slot) const {
+    const QVariantMap saved = preset(slot);
+    if (!saved.value(QStringLiteral("saved"), false).toBool())
+        return false;
+    // Stored values come back as text, so compare them as text. A setting
+    // older presets lack counts as matching.
+    const QVariantMap now = settingsMap();
+    for (auto it = now.cbegin(); it != now.cend(); ++it)
+        if (saved.value(it.key(), it.value()).toString() != it.value().toString())
+            return false;
+    return true;
+}
+
+void Backend::loadPreset(int slot) {
+    const QVariantMap saved = preset(slot);
+    if (!saved.value(QStringLiteral("saved"), false).toBool())
+        return;
+    stop();
+    applySettings(saved);
+}
+
+void Backend::cycleRampMode() { setRampMode((m_config.mode + 1) % 3); }
+void Backend::toggleRampByTime() { setRampByTime(!m_config.byTime); }
+
+void Backend::toggleGlass() {
+    m_glass = !m_glass;
+    emit glassChanged();
+    m_saveTimer.start();
+}
+
+void Backend::cycleVisualization() {
+    m_visualization = (m_visualization + 1) % 4;
+    emit visualizationChanged();
+    m_saveTimer.start();
 }
 
 void Backend::togglePlay() {
@@ -156,114 +650,145 @@ void Backend::togglePlay() {
     }
 
     m_playing = true;
-    m_beatIndex = 0;
-    m_beat = 1;
-    m_bar = 1;
-    refreshBpmFromRamp();
-    emit beatChanged();
-    emit barChanged();
-    emit playingChanged();
-
-    ensureAudio();
-    playClick(true);
-    ++m_pulse;
-    emit pulseChanged();
-
     m_clock.start();
-    m_nextBeatUs = static_cast<qint64>(std::llround(60'000'000.0 / m_bpm));
-    scheduleNext();
+    m_rendered.clear();
+    ensureAudio();
+    updateAudioConfig();
+    if (m_audioSource) {
+        m_audioSource->startMetronome();
+    } else {
+        m_silentClock.restart();
+        m_clockTicks = 0;
+    }
+    showPosition(0, 0, 0, false);
+    emit playingChanged();
+    m_timer.start();
 }
 
 void Backend::stop() {
     if (!m_playing)
         return;
     m_timer.stop();
+    if (m_audioSource)
+        m_audioSource->stopMetronome();
     m_playing = false;
-    m_beatIndex = 0;
-    m_beat = 1;
-    m_bar = 1;
-    refreshBpmFromRamp();
-    emit beatChanged();
-    emit barChanged();
+    showPosition(0, 0, 0, false);
     emit playingChanged();
 }
 
-void Backend::scheduleNext() {
-    const qint64 delayUs = std::max<qint64>(0, m_nextBeatUs - m_clock.nsecsElapsed() / 1000);
-    m_timer.start(static_cast<int>((delayUs + 500) / 1000));
-}
-
-void Backend::onBeat() {
-    if (!m_playing)
-        return;
-
-    ++m_beatIndex;
-    ++m_beat;
-    if (m_beat > m_beatsPerBar) {
-        m_beat = 1;
-        ++m_bar;
+// The beat, bar, tempo and ramp progress for a position: beats is how many
+// have sounded (0 before the first).
+void Backend::showPosition(int beats, int beatsIntoRamp, double secondsIntoRamp, bool countingIn) {
+    if (countingIn != m_countingIn) {
+        m_countingIn = countingIn;
+        emit countingInChanged();
+    }
+    const int index = std::max(0, beats - 1);
+    const int beat = index % m_config.beatsPerBar + 1;
+    const int bar = index / m_config.beatsPerBar + 1;
+    if (bar != m_bar) {
+        m_bar = bar;
         emit barChanged();
     }
-    emit beatChanged();
+    if (beat != m_beat) {
+        m_beat = beat;
+        emit beatChanged();
+    }
+    const double bpm = std::clamp(tempoAt(m_config, beatsIntoRamp, secondsIntoRamp), 30.0, 300.0);
+    if (!qFuzzyCompare(m_bpm, bpm)) {
+        m_bpm = bpm;
+        emit bpmChanged();
+    }
+    // A new beat pulses the view even when the beat number stays the same
+    // (one beat per bar). It comes after the tempo, so a view timing the beat
+    // that just began reads that beat's tempo.
+    for (; m_beats < beats; ++m_beats) {
+        ++m_pulse;
+        emit pulseChanged();
+    }
+    m_beats = beats;
 
-    refreshBpmFromRamp();
-    playClick(m_beat == 1);
-    ++m_pulse;
-    emit pulseChanged();
+    const RampProgress progress = rampProgress(m_config, beatsIntoRamp, secondsIntoRamp);
+    const bool finished = m_playing && !countingIn && m_config.mode != Off && m_progress.remaining > 0
+                          && progress.remaining == 0;
+    if (!qFuzzyCompare(1.0 + progress.fraction, 1.0 + m_progress.fraction) || progress.remaining != m_progress.remaining) {
+        m_progress = progress;
+        emit rampProgressChanged();
+    }
+    if (finished) {
+        emit rampFinished();
+        // Stopped by onTick once this position is shown, not from inside it.
+        m_stopAtEnd = m_config.rampEnd == StopAtEnd;
+    }
+}
 
-    m_nextBeatUs += static_cast<qint64>(std::llround(60'000'000.0 / m_bpm));
-    scheduleNext();
+void Backend::onTick() {
+    if (!m_playing)
+        return;
+    if (m_audioSource) {
+        const qint64 now = m_clock.elapsed();
+        m_rendered.append({now, m_audioSource->beatCount(), m_audioSource->beatsIntoRamp(),
+                           m_audioSource->secondsIntoRamp(), m_audioSource->countingIn()});
+        qsizetype heard = -1;
+        while (heard + 1 < m_rendered.size() && m_rendered[heard + 1].at <= now - m_latencyMs)
+            ++heard;
+        if (heard >= 0) {
+            const Position position = m_rendered[heard];
+            m_rendered.remove(0, heard);
+            showPosition(position.beats, position.beatsIntoRamp, position.secondsIntoRamp, position.countingIn);
+        }
+    } else {
+        for (const qint64 now = m_clock.elapsed(); m_clockTicks < now; ++m_clockTicks)
+            m_silentClock.tick(m_config);
+        showPosition(m_silentClock.beats(), m_silentClock.beatsIntoRamp(), m_silentClock.secondsIntoRamp(),
+                     m_silentClock.countingIn());
+    }
+    if (m_stopAtEnd) {
+        m_stopAtEnd = false;
+        stop();
+    }
+}
+
+void Backend::updateAudioConfig() {
+    if (m_audioSource)
+        m_audioSource->setConfig(m_config);
 }
 
 void Backend::ensureAudio() {
     if (m_audioReady || m_audioDisabled)
         return;
 
-    m_format.setSampleRate(44100);
-    m_format.setChannelCount(1);
-    m_format.setSampleFormat(QAudioFormat::Int16);
-
     const QAudioDevice device = QMediaDevices::defaultAudioOutput();
-    if (device.isNull() || !device.isFormatSupported(m_format)) {
-        m_audioDisabled = true;
+    // Use the output's native format to avoid format rejection or conversion
+    // delays when PipeWire selects a different device or profile.
+    m_format = device.isNull() ? QAudioFormat() : device.preferredFormat();
+    switch (m_format.sampleFormat()) {
+    case QAudioFormat::UInt8:
+    case QAudioFormat::Int16:
+    case QAudioFormat::Int32:
+    case QAudioFormat::Float:
+        break;
+    default:
+        m_audioDisabled = m_audioFailed = true;
         return;
     }
 
-    m_accentClick = makeClick(true);
-    m_normalClick = makeClick(false);
     m_sink = new QAudioSink(device, m_format, this);
-    m_sink->setVolume(0.85);
-    m_audioReady = true;
-}
-
-QByteArray Backend::makeClick(bool accent) const {
-    const int sampleRate = 44100;
-    const double duration = accent ? 0.035 : 0.025;
-    const double freq = accent ? 1760.0 : 880.0;
-    const int samples = static_cast<int>(sampleRate * duration);
-    QByteArray data;
-    data.resize(samples * static_cast<int>(sizeof(qint16)));
-    auto *out = reinterpret_cast<qint16 *>(data.data());
-    const double amplitude = accent ? 0.55 : 0.35;
-    for (int i = 0; i < samples; ++i) {
-        const double t = static_cast<double>(i) / sampleRate;
-        const double env = std::exp(-t * (accent ? 55.0 : 70.0));
-        const double sample = amplitude * env * std::sin(2.0 * M_PI * freq * t);
-        out[i] = static_cast<qint16>(std::clamp(sample, -1.0, 1.0) * 32767.0);
+    m_sink->setVolume(QtAudio::convertVolume(m_volume / 100.0, QtAudio::LogarithmicVolumeScale,
+                                             QtAudio::LinearVolumeScale));
+    m_audioSource = std::make_unique<ClickAudioGenerator>(m_format);
+    m_audioSource->setConfig(m_config);
+    m_audioSource->setSound(m_sound);
+    // The callback emits a continuous sample stream (silence between clicks),
+    // and schedules each onset against the audio device's sample clock.
+    if (!m_audioSource->start(m_sink)) {
+        m_sink->deleteLater();
+        m_sink = nullptr;
+        m_audioSource.reset();
+        m_audioDisabled = m_audioFailed = true;
+        return;
     }
-    return data;
-}
-
-void Backend::playClick(bool accent) {
-    if (!m_audioReady || !m_sink)
-        return;
-
-    m_sink->stop();
-    if (m_clickBuffer.isOpen())
-        m_clickBuffer.close();
-    m_clickBuffer.setData(accent ? m_accentClick : m_normalClick);
-    if (!m_clickBuffer.open(QIODevice::ReadOnly))
-        return;
-    m_clickBuffer.seek(0);
-    m_sink->start(&m_clickBuffer);
+    m_audioReady = true;
+    // What the output holds before it is heard.
+    m_latencyMs = std::clamp<qint64>(m_format.durationForBytes(m_sink->bufferSize()) / 1000, 0, 400);
 }

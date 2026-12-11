@@ -4,21 +4,44 @@ Practice metronome with smooth tempo ramps for Omarchy.
 
 ![Tempo](docs/screenshot.png)
 
-Set a start and end tempo, then ramp **continuously** across a number of bars or in **steps** every N bars. Hold at the end tempo when the ramp finishes.
+Choose **Constant** to hold the start tempo, **Gradual** to move smoothly toward the end tempo, or **Stepwise** to change by increments. Gradual and Stepwise modes can use bars or time (for example, every 5 seconds). Press **G** for a glassy translucent window.
+
+## The window
+
+The big number is the tempo now. Under it, one line shows what shapes the clicks: beats per bar, clicks per beat, the sound and the volume (and *count-in* when it is on). Click or scroll any of them to change it.
+
+In Gradual and Stepwise, a strip shows the ramp: the start tempo, a dot for where the tempo is now, and the end tempo, with how the ramp runs and how much of it is left. Scroll the numbers to change them, scroll the line under them for the ramp's length, and click it to switch between bars and time. At the foot are Play and the three modes.
+
+While playing, everything but the tempo, the beats, the ramp and Play fades away after a moment, and comes back when you move the mouse or change something. The window can be any size, and everything grows with it; F makes it full screen.
+
+The beats can be drawn four ways: **Balls** bounce as their beat sounds; a **Pendulum** reaches the end of its swing on each click, so you see the next beat coming; a **Ring** shows the bar as a circle with a dot going round once a bar; and a **Pulse** swells on each click, for reading from across the room. Click a beat to accent it.
 
 ## Shortcuts
 
 | Key | Action |
 | --- | --- |
 | Space | Start or stop |
-| R | Cycle ramp mode (Off → Continuous → Step) |
+| Enter | Tap the tempo (sets the start tempo) |
+| R | Cycle tempo mode (Constant → Gradual → Stepwise) |
+| T | Toggle ramp intervals between bars and time |
 | ↑ ↓ | Change start tempo (±1; Shift for ±5) |
-| [ ] | Change end tempo (±1; Shift for ±5) |
-| , . | Change ramp length (continuous) or step size |
-| Shift+, . | Change bars per step |
+| Page Up / Page Down | Change end tempo (±1; Shift for ±5) |
+| , . | Gradual: ramp length (±1 bar or ±30 s; Shift for ±4 bars or ±60 s). Stepwise: step interval (±1 bar or ±1 s; Shift for ±4 bars or ±5 s) |
+| [ ] | Stepwise: change how many BPM each step moves |
+| E | What happens at the ramp's end: hold the end tempo, loop the ramp, or stop |
+| C | Count-in: a bar at the start tempo before the ramp begins |
 | ← → | Change beats per bar |
-| ? | Show shortcuts |
+| D | Cycle clicks per beat: quarters, eighths, eighth-note triplets, sixteenths, sixteenth-note quintuplets and sextuplets |
+| S | Switch click sound (Beep, Wood) |
+| - = | Change volume |
+| V | Cycle beat visualization (Balls, Pendulum, Ring, Pulse) |
+| P | Show or hide presets (1–5 loads a slot, Ctrl+1–5 saves to it, while they are open) |
+| G | Toggle glass background |
+| F | Toggle full screen |
+| H | Show or hide the shortcuts |
 | Q | Quit |
+
+Your settings are kept between runs, and presets also keep the accents, clicks per beat, ramp end and count-in. The beats on screen wait for the audio output's buffer, so they land with the click you hear. Without a working audio output, the beats still show and the window says *No audio output*.
 
 ## Build
 
