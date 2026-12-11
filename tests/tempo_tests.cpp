@@ -424,6 +424,26 @@ private slots:
         QCOMPARE(backend.accents(), 0b00101);
     }
 
+    void presetsHaveNames() {
+        {
+            Backend backend(settingsFile());
+            QCOMPARE(backend.presetSlots(), 9);
+            backend.savePreset(8);
+            backend.renamePreset(8, "  Scales   slow ");
+            QCOMPARE(backend.preset(8).value("name").toString(), QString("Scales slow"));
+            // Saving again keeps the name.
+            backend.nudgeStartBpm(10);
+            backend.savePreset(8);
+            backend.savePreset(3);
+            backend.deletePreset(3);
+            QVERIFY(backend.preset(3).isEmpty());
+        }
+        Backend backend(settingsFile());
+        QCOMPARE(backend.preset(8).value("name").toString(), QString("Scales slow"));
+        QCOMPARE(backend.preset(8).value("startBpm").toInt(), 90);
+        QVERIFY(!backend.preset(3).value("saved").toBool());
+    }
+
     void gapCycles() {
         Backend backend(settingsFile());
         QList<int> play;
@@ -879,6 +899,14 @@ private slots:
         QTest::keyClick(window, Qt::Key_2, Qt::ControlModifier);
         QVERIFY(backend.presetIsCurrent(1));
         QVERIFY(!backend.presetIsCurrent(0));
+        // Saving asks for a name; the keys are letters while it is typed.
+        QTRY_VERIFY(window->activeFocusItem()
+                    && window->activeFocusItem()->objectName() == QLatin1String("presetName"));
+        for (const char key : {'P', 'h', ' ', '1'})
+            QTest::keyClick(window, key);
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(backend.preset(1).value("name").toString(), QString("Ph 1"));
+        QVERIFY(presets->property("opened").toBool());
         backend.nudgeStartBpm(1);
         QVERIFY(!backend.presetIsCurrent(1));
         QTest::keyClick(window, Qt::Key_P);

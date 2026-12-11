@@ -154,6 +154,7 @@ class Backend : public QObject {
     Q_PROPERTY(int rampEnd READ rampEnd NOTIFY rampEndChanged)
     Q_PROPERTY(bool countIn READ countIn NOTIFY countInChanged)
     Q_PROPERTY(bool countingIn READ countingIn NOTIFY countingInChanged)
+    Q_PROPERTY(int presetSlots READ presetSlots CONSTANT)
     Q_PROPERTY(int presetRevision READ presetRevision NOTIFY presetsChanged)
     Q_PROPERTY(int configRevision READ configRevision NOTIFY configRevisionChanged)
 
@@ -214,6 +215,7 @@ public:
     bool countingIn() const { return m_countingIn; }
     // Milliseconds the beats on screen are moved against the clicks: positive later.
     int visualOffset() const { return m_visualOffset; }
+    int presetSlots() const { return static_cast<int>(m_presets.size()); }
     int presetRevision() const { return m_presetRevision; }
     int configRevision() const { return m_configRevision; }
     const RampConfig &config() const { return m_config; }
@@ -273,7 +275,10 @@ public:
     Q_INVOKABLE void nudgeVolume(int delta);
     Q_INVOKABLE void nudgeVisualOffset(int delta);
     Q_INVOKABLE QVariantMap preset(int slot) const;
+    // Saving keeps the slot's name.
     Q_INVOKABLE void savePreset(int slot);
+    Q_INVOKABLE void renamePreset(int slot, const QString &name);
+    Q_INVOKABLE void deletePreset(int slot);
     // Whether the settings now are the ones this slot holds.
     Q_INVOKABLE bool presetIsCurrent(int slot) const;
     Q_INVOKABLE void loadPreset(int slot);
@@ -333,6 +338,7 @@ private:
     void followDefaultOutput();
     void setAudioFailed(bool failed);
     void applyVolume();
+    void storePreset(int slot);
 
     QString m_settingsFile;
     RampConfig m_config;
@@ -353,7 +359,7 @@ private:
     int m_visualization = Balls;
     int m_presetRevision = 0;
     int m_configRevision = 0;
-    std::array<QVariantMap, 5> m_presets;
+    std::array<QVariantMap, 9> m_presets;
 
     int m_volume = 85;
     int m_sound = 0;

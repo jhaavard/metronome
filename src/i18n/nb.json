@@ -12,7 +12,7 @@
     "one": "%Ln takt",
     "other": "%Ln takter"
   },
-  "1–5 loads a preset, Ctrl+1–5 saves to it": "1–5 laster en forhåndsinnstilling, Ctrl+1–5 lagrer i den",
+  "1–9 loads a preset, Ctrl+1–9 saves to it": "1–9 laster en forhåndsinnstilling, Ctrl+1–9 lagrer til den",
   "At the end: %1": "På slutten: %1",
   "Balls": "Baller",
   "Bars / time": "Takter / tid",
@@ -30,10 +30,12 @@
   "Count-in": "Inntelling",
   "Count-in off": "Inntelling av",
   "Count-in on": "Inntelling på",
+  "Delete preset %1": "Slett forhåndsinnstilling %1",
   "Eighth notes": "Åttendedeler",
   "Eighth-note triplets": "Åttendedelstrioler",
   "Empty": "Tom",
   "End tempo": "Sluttempo",
+  "Enter keeps the name, Escape leaves it": "Enter beholder navnet, Escape lar det være",
   "every %1": "hver %1",
   "every %Ln bars": {
     "one": "for hver %Ln takt",
@@ -54,6 +56,7 @@
   "Mode": "Modus",
   "Mute": "Demp",
   "muted": "dempet",
+  "Name this preset": "Gi innstillingen et navn",
   "No audio output": "Ingen lydutgang",
   "over %1": "over %1",
   "over %Ln bars": {
@@ -71,6 +74,7 @@
   "Ramp end": "Rampeslutt",
   "Ramp length": "Rampelengde",
   "Reached %1 BPM": "Nådde %1 BPM",
+  "Rename preset %1": "Gi nytt navn til forhåndsinnstilling %1",
   "Ring": "Ring",
   "Save current settings to slot %1": "Lagre gjeldende innstillinger i plass %1",
   "Saved to slot %1": "Lagret i plass %1",

@@ -16,6 +16,10 @@ While playing, everything but the tempo, the beats, the ramp and Play fades away
 
 The beats can be drawn four ways: **Balls** bounce as their beat sounds; a **Pendulum** reaches the end of its swing on each click, so you see the next beat coming; a **Ring** shows the bar as a circle with a dot going round once a bar; and a **Pulse** swells on each click, for reading from across the room. Click a beat to cycle it through accented, silent and normal. A silent beat has no click, but its subdivisions still sound, so silencing every beat with two clicks per beat leaves just the offbeats.
 
+## Presets
+
+P opens nine preset slots. Saving to one (its disk icon, or Ctrl+1–9) asks for a name at once: type it and press Enter, or Escape to leave it. Hovering a saved slot shows a pencil to rename it and a cross to delete it. The slot that matches the settings now is highlighted.
+
 ## Odd meters
 
 N switches the bar between quarters and eighths. A bar of eighths groups into twos and threes, and the first beat of each group is accented: 7/8 starts as 3+2+2, and B moves through the other ways (2+3+2, 2+2+3). The grouping shows on the second line, and the balls and dots leave a little room between groups. In eighths the tempo counts eighths, and the rhythm in the settings line is written one note value shorter.
@@ -43,7 +47,7 @@ N switches the bar between quarters and eighths. A bar of eighths groups into tw
 | M | Mute the clicks; the beats on screen keep going |
 | Shift+M | Gap bars: some bars with clicks, then some without (1 and 1, 2 and 2, 4 and 4, off) |
 | V | Cycle beat visualization (Balls, Pendulum, Ring, Pulse) |
-| P | Show or hide presets (1–5 loads a slot, Ctrl+1–5 saves to it, while they are open) |
+| P | Show or hide presets (1–9 loads a slot, Ctrl+1–9 saves to it, while they are open) |
 | G | Toggle glass background |
 | F | Toggle full screen |
 | Ctrl+← → | Move the beats on screen 5 ms earlier or later, if they look off from the clicks |

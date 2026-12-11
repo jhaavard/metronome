@@ -402,7 +402,8 @@ Backend::Backend(const QString &settingsFile, QObject *parent) : QObject(parent)
     for (int i = 0; i < static_cast<int>(m_presets.size()); ++i) {
         stored->beginGroup(QStringLiteral("presets/%1").arg(i + 1));
         if (stored->value(QStringLiteral("saved"), false).toBool()) {
-            QVariantMap saved{{QStringLiteral("saved"), true}};
+            QVariantMap saved{{QStringLiteral("saved"), true},
+                              {QStringLiteral("name"), stored->value(QStringLiteral("name")).toString()}};
             for (const QString &key : configKeys())
                 if (stored->contains(key))
                     saved.insert(key, stored->value(key));
@@ -816,14 +817,39 @@ void Backend::savePreset(int slot) {
 
     QVariantMap saved = settingsMap();
     saved.insert(QStringLiteral("saved"), true);
+    saved.insert(QStringLiteral("name"), m_presets[static_cast<size_t>(slot)].value(QStringLiteral("name")));
     m_presets[static_cast<size_t>(slot)] = saved;
+    storePreset(slot);
+}
 
+void Backend::renamePreset(int slot, const QString &name) {
+    if (slot < 0 || slot >= presetSlots() || !preset(slot).value(QStringLiteral("saved")).toBool())
+        return;
+    const QString trimmed = name.simplified().left(40);
+    if (preset(slot).value(QStringLiteral("name")).toString() == trimmed)
+        return;
+    m_presets[static_cast<size_t>(slot)].insert(QStringLiteral("name"), trimmed);
+    storePreset(slot);
+}
+
+void Backend::deletePreset(int slot) {
+    if (slot < 0 || slot >= presetSlots())
+        return;
+    m_presets[static_cast<size_t>(slot)].clear();
+    storePreset(slot);
+}
+
+// Writes a slot as it is now, or takes it away when it is empty.
+void Backend::storePreset(int slot) {
+    const QVariantMap &saved = m_presets[static_cast<size_t>(slot)];
     auto stored = settings();
-    stored->beginGroup(QStringLiteral("presets/%1").arg(slot + 1));
-    for (auto it = saved.cbegin(); it != saved.cend(); ++it)
-        stored->setValue(it.key(), it.value());
-    stored->endGroup();
-
+    stored->remove(QStringLiteral("presets/%1").arg(slot + 1));
+    if (!saved.isEmpty()) {
+        stored->beginGroup(QStringLiteral("presets/%1").arg(slot + 1));
+        for (auto it = saved.cbegin(); it != saved.cend(); ++it)
+            stored->setValue(it.key(), it.value());
+        stored->endGroup();
+    }
     ++m_presetRevision;
     emit presetsChanged();
 }
