@@ -31,6 +31,10 @@ struct RampConfig {
     int accents = 1;     // bit i set: beat i+1 of the bar is accented
     int rampEnd = 0;     // Backend::RampEnd: what happens once the ramp is through
     bool countIn = false; // a bar at the start tempo before the ramp begins
+    int silentBeats = 0;  // bit i set: beat i+1 sounds no click (its subdivisions still do)
+    // Gap training: gapPlay bars with clicks, then gapMute bars without; off when gapMute is 0.
+    int gapPlay = 0;
+    int gapMute = 0;
 };
 
 // The tempo beatsIn beats and secondsIn seconds after the ramp began. The
@@ -54,6 +58,7 @@ struct ClockPosition {
     int beatsIntoRamp = 0;
     double secondsIntoRamp = 0;
     bool countingIn = false;
+    bool silentBar = false; // a gap bar, with no clicks
 };
 
 // Counts ticks at a fixed rate (audio frames, or milliseconds when there is
@@ -77,8 +82,9 @@ public:
     bool countingIn() const { return m_beats - 1 < m_rampStartBeat; }
     int beatInBar() const { return m_beatInBar; }
     int bars() const { return m_bars; }
+    bool silentBar() const { return m_silentBar; }
     ClockPosition position() const {
-        return {m_beats, m_beatInBar, m_bars, beatsIntoRamp(), secondsIntoRamp(), countingIn()};
+        return {m_beats, m_beatInBar, m_bars, beatsIntoRamp(), secondsIntoRamp(), countingIn(), m_silentBar};
     }
 
 private:
@@ -98,6 +104,8 @@ private:
     int m_beatInBar = 0;
     int m_barLength = 1;
     int m_bars = 0;
+    int m_countInBars = 0;
+    bool m_silentBar = false;
 };
 
 class Backend : public QObject {
@@ -120,6 +128,11 @@ class Backend : public QObject {
     Q_PROPERTY(int barsPerStep READ barsPerStep WRITE setBarsPerStep NOTIFY barsPerStepChanged)
     Q_PROPERTY(int subdivision READ subdivision NOTIFY subdivisionChanged)
     Q_PROPERTY(int accents READ accents NOTIFY accentsChanged)
+    Q_PROPERTY(int silentBeats READ silentBeats NOTIFY accentsChanged)
+    Q_PROPERTY(int gapPlay READ gapPlay NOTIFY gapChanged)
+    Q_PROPERTY(int gapMute READ gapMute NOTIFY gapChanged)
+    Q_PROPERTY(bool silentBar READ silentBar NOTIFY silentBarChanged)
+    Q_PROPERTY(bool muted READ muted NOTIFY mutedChanged)
     Q_PROPERTY(int volume READ volume NOTIFY volumeChanged)
     Q_PROPERTY(int sound READ sound NOTIFY soundChanged)
     Q_PROPERTY(double rampFraction READ rampFraction NOTIFY rampProgressChanged)
@@ -164,6 +177,11 @@ public:
     int barsPerStep() const { return m_config.barsPerStep; }
     int subdivision() const { return m_config.subdivision; }
     int accents() const { return m_config.accents; }
+    int silentBeats() const { return m_config.silentBeats; }
+    int gapPlay() const { return m_config.gapPlay; }
+    int gapMute() const { return m_config.gapMute; }
+    bool silentBar() const { return m_silentBar; }
+    bool muted() const { return m_muted; }
     int volume() const { return m_volume; }
     int sound() const { return m_sound; }
     double rampFraction() const { return m_progress.fraction; }
@@ -195,6 +213,9 @@ public:
     void setBarsPerStep(int bars);
     void setSubdivision(int clicks);
     void setAccents(int mask);
+    void setSilentBeats(int mask);
+    void setGap(int play, int mute);
+    void setMuted(bool muted);
     void setVolume(int percent);
     void setSound(int sound);
     void setRampEnd(int end);
@@ -221,7 +242,11 @@ public:
     // The start tempo follows the taps: the average of the last few gaps.
     Q_INVOKABLE void tap();
     void tapAt(qint64 ms);
-    Q_INVOKABLE void toggleAccent(int beatIndex);
+    // A beat goes normal → accented → silent → normal.
+    Q_INVOKABLE void cycleBeat(int beatIndex);
+    Q_INVOKABLE void cycleGap();
+    Q_INVOKABLE void nudgeGapMute(int delta);
+    Q_INVOKABLE void toggleMute();
     Q_INVOKABLE void cycleSubdivision();
     Q_INVOKABLE void nudgeSubdivision(int delta);
     Q_INVOKABLE void nudgeSound(int delta);
@@ -267,6 +292,9 @@ signals:
     void tapped(int count);
     void configRevisionChanged();
     void audioFailedChanged();
+    void gapChanged();
+    void silentBarChanged();
+    void mutedChanged();
     void visualOffsetChanged();
 
 private:
@@ -284,6 +312,7 @@ private:
     void closeAudio();
     void followDefaultOutput();
     void setAudioFailed(bool failed);
+    void applyVolume();
 
     QString m_settingsFile;
     RampConfig m_config;
@@ -295,6 +324,8 @@ private:
     RampProgress m_progress;
     int m_pulse = 0;
     bool m_countingIn = false;
+    bool m_silentBar = false;
+    bool m_muted = false;
     bool m_stopAtEnd = false;
     bool m_glass = true;
     int m_visualization = Balls;

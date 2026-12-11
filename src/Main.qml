@@ -186,6 +186,11 @@ ApplicationWindow {
             win.notify(qsTr("At the end: %1").arg([qsTr("hold"), qsTr("loop"), qsTr("stop")][backend.rampEnd]))
         }
         function onSubdivisionChanged() { win.notify(win.subdivisionNames[backend.subdivision - 1]) }
+        function onMutedChanged() { win.notify(backend.muted ? qsTr("Clicks muted") : qsTr("Clicks on")) }
+        function onGapChanged() {
+            win.notify(backend.gapMute > 0 ? qsTr("Gap: %1 bars on, %2 off").arg(backend.gapPlay).arg(backend.gapMute)
+                                           : qsTr("Gap off"))
+        }
         function onCountInChanged() { win.notify(backend.countIn ? qsTr("Count-in on") : qsTr("Count-in off")) }
         function onVisualOffsetChanged() {
             const ms = backend.visualOffset
@@ -226,6 +231,8 @@ ApplicationWindow {
     Shortcut { sequence: "T"; onActivated: backend.toggleRampByTime() }
     Shortcut { sequence: "E"; onActivated: backend.cycleRampEnd() }
     Shortcut { sequence: "C"; onActivated: backend.toggleCountIn() }
+    Shortcut { sequence: "M"; onActivated: backend.toggleMute() }
+    Shortcut { sequence: "Shift+M"; onActivated: backend.cycleGap() }
     Shortcut { sequence: "G"; onActivated: backend.toggleGlass() }
     Shortcut { sequence: "S"; onActivated: backend.cycleSound() }
     Shortcut { sequence: "D"; onActivated: backend.cycleSubdivision() }
@@ -355,6 +362,7 @@ ApplicationWindow {
                 id: dot
                 required property int index
                 readonly property bool accented: (backend.accents >> index) & 1
+                readonly property bool silent: (backend.silentBeats >> index) & 1
                 width: 12 * win.zoom
                 height: width
                 Rectangle {
@@ -362,18 +370,21 @@ ApplicationWindow {
                     width: (dot.accented ? 9 : 6) * win.zoom
                     height: width
                     radius: width / 2
-                    color: dot.accented ? theme.accent : theme.foreground
+                    // A silent beat is an empty ring.
+                    color: dot.silent ? "transparent" : dot.accented ? theme.accent : theme.foreground
+                    border.width: dot.silent ? 1 : 0
+                    border.color: theme.foreground
                     opacity: (backend.playing && backend.beat === dot.index + 1 ? 0.95 : 0.3)
                              + (dotArea.containsMouse ? 0.2 : 0)
                 }
-                // Click a beat to accent it, or to take its accent away.
+                // Click a beat to accent it, silence it, or set it back.
                 MouseArea {
                     id: dotArea
                     anchors.fill: parent
                     anchors.margins: -2
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: backend.toggleAccent(dot.index)
+                    onClicked: backend.cycleBeat(dot.index)
                 }
             }
         }
@@ -618,16 +629,39 @@ ApplicationWindow {
                     onStepped: (steps, big) => backend.nudgeSound(steps)
                 }
                 Separator {}
+                // Click to mute, scroll for the volume.
                 SettingItem {
-                    text: backend.volume + "%"
-                    onActivated: backend.nudgeVolume(backend.volume >= 100 ? -100 : 10)
+                    objectName: "volumeSetting"
+                    text: backend.muted ? qsTr("muted") : backend.volume + "%"
+                    font.strikeout: backend.muted
+                    onActivated: backend.toggleMute()
                     onStepped: (steps, big) => backend.nudgeVolume(steps * 5)
                 }
-                Separator { visible: backend.countIn }
+            }
+
+            // The practice options, when any is on.
+            RowLayout {
+                objectName: "practiceSettings"
+                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: false
+                Layout.topMargin: -4
+                visible: backend.countIn || backend.gapMute > 0
+                spacing: 0
+                opacity: win.chromeOpacity
+
                 SettingItem {
                     visible: backend.countIn
                     text: qsTr("count-in")
                     onActivated: backend.toggleCountIn()
+                }
+                Separator { visible: backend.countIn && backend.gapMute > 0 }
+                // Gap bars: click for the next pattern, scroll for the silent bars.
+                SettingItem {
+                    objectName: "gapSetting"
+                    visible: backend.gapMute > 0
+                    text: qsTr("%1 on, %2 off").arg(backend.gapPlay).arg(backend.gapMute)
+                    onActivated: backend.cycleGap()
+                    onStepped: (steps, big) => backend.nudgeGapMute(steps)
                 }
             }
 
@@ -644,6 +678,9 @@ ApplicationWindow {
                     anchors.centerIn: parent
                     width: 270 * win.zoom
                     height: 104 * win.zoom
+                    // Dimmed through a gap bar, when there are no clicks.
+                    opacity: backend.playing && backend.silentBar ? 0.35 : 1
+                    Behavior on opacity { NumberAnimation { duration: 120 } }
 
                     // How long the beat that just began lasts.
                     readonly property int beatMs: Math.max(1, Math.round(60000 / backend.bpm))
@@ -870,6 +907,7 @@ ApplicationWindow {
                         id: bounceBall
                         required property int index
                         readonly property bool accented: (backend.accents >> index) & 1
+                        readonly property bool silent: (backend.silentBeats >> index) & 1
                         property real arcHeight: 0
                         readonly property int riseMs: Math.round(beatVisualization.beatMs * 0.32)
                         width: (backend.beatsPerBar > 8 ? 17 : 24) * win.zoom
@@ -891,17 +929,19 @@ ApplicationWindow {
                             x: (bounceBall.width - width) / 2
                             y: bounceBall.height - height - bounceBall.arcHeight * (bounceBall.accented ? 80 : 34) * win.zoom
                             radius: width / 2
-                            color: bounceBall.accented ? theme.accent : theme.foreground
+                            color: bounceBall.silent ? "transparent" : bounceBall.accented ? theme.accent : theme.foreground
+                            border.width: bounceBall.silent ? Math.max(1, 1.5 * win.zoom) : 0
+                            border.color: theme.foreground
                             opacity: 0.35 + bounceBall.arcHeight * 0.6 + (accentArea.containsMouse ? 0.2 : 0)
                         }
 
-                        // Click a beat to accent it, or to take its accent away.
+                        // Click a beat to accent it, silence it, or set it back.
                         MouseArea {
                             id: accentArea
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: backend.toggleAccent(bounceBall.index)
+                            onClicked: backend.cycleBeat(bounceBall.index)
                         }
 
                         Connections {
@@ -932,6 +972,7 @@ ApplicationWindow {
             readonly property real length: 68 * win.zoom
             readonly property real maxAngle: 28
             readonly property bool accented: (backend.accents >> (backend.beat - 1)) & 1
+            readonly property bool silent: (backend.silentBeats >> (backend.beat - 1)) & 1
             property real swing: -1
             property real flash: 0
 
@@ -999,7 +1040,7 @@ ApplicationWindow {
                     width: 14 * win.zoom
                     height: width
                     radius: width / 2
-                    scale: 1 + 0.4 * pendulum.flash * (pendulum.accented ? 1 : 0.5)
+                    scale: 1 + 0.4 * pendulum.flash * (pendulum.silent ? 0 : pendulum.accented ? 1 : 0.5)
                     color: pendulum.accented ? theme.accent : theme.foreground
                 }
             }
@@ -1085,9 +1126,11 @@ ApplicationWindow {
                     context.lineCap = "round"
                     for (let i = 0; i < beats; ++i) {
                         const accented = (backend.accents >> i) & 1
+                        const silent = (backend.silentBeats >> i) & 1
                         const current = backend.playing && backend.beat === i + 1
                         context.strokeStyle = accented ? theme.accent : theme.foreground
-                        context.globalAlpha = current ? 0.45 + 0.55 * ring.flash : 0.3
+                        // A silent beat is a faint segment.
+                        context.globalAlpha = (silent ? 0.3 : 1) * (current ? 0.45 + 0.55 * ring.flash : 0.3)
                         context.lineWidth = (accented ? 5 : 3) * win.zoom
                         context.beginPath()
                         context.arc(cx, ring.centreY, ring.radius, ring.angle(i) + gap, ring.angle(i + 1) - gap)
@@ -1127,7 +1170,7 @@ ApplicationWindow {
                 onClicked: mouse => {
                     const a = Math.atan2(mouse.y - height / 2, mouse.x - width / 2) + Math.PI / 2
                     const turn = (a + 2 * Math.PI) % (2 * Math.PI) / (2 * Math.PI)
-                    backend.toggleAccent(Math.floor(turn * backend.beatsPerBar))
+                    backend.cycleBeat(Math.floor(turn * backend.beatsPerBar))
                 }
             }
         }
@@ -1140,6 +1183,7 @@ ApplicationWindow {
         Item {
             id: pulse
             readonly property bool accented: (backend.accents >> (backend.beat - 1)) & 1
+            readonly property bool silent: (backend.silentBeats >> (backend.beat - 1)) & 1
             property real level: 0
 
             Connections {
@@ -1176,9 +1220,9 @@ ApplicationWindow {
                 width: pulseOutline.width
                 height: width
                 radius: width / 2
-                scale: 0.7 + 0.3 * pulse.level * (pulse.accented ? 1 : 0.75)
+                scale: 0.7 + 0.3 * pulse.level * (pulse.silent ? 0 : pulse.accented ? 1 : 0.75)
                 color: pulse.accented ? theme.accent : theme.foreground
-                opacity: 0.15 + 0.7 * pulse.level
+                opacity: 0.15 + (pulse.silent ? 0.15 : 0.7) * pulse.level
             }
 
             BeatDots {
@@ -1229,6 +1273,8 @@ ApplicationWindow {
         id: group
         property string title
         property var keys
+        // As wide as this group's widest key.
+        property real keyWidth: 0
         spacing: 0
         SectionTitle {
             text: group.title
@@ -1242,7 +1288,8 @@ ApplicationWindow {
                 Layout.preferredHeight: 20 * win.textZoom
                 spacing: 8
                 Label {
-                    Layout.preferredWidth: 46 * win.textZoom
+                    Layout.preferredWidth: group.keyWidth
+                    onImplicitWidthChanged: group.keyWidth = Math.max(group.keyWidth, implicitWidth)
                     text: modelData[0]
                     color: theme.foreground
                     opacity: win.inkHigh
@@ -1429,7 +1476,9 @@ ApplicationWindow {
                             ["Enter", qsTr("Tap tempo")],
                             ["D", qsTr("Subdivision")],
                             ["S", qsTr("Sound")],
-                            ["- =", qsTr("Volume")]
+                            ["- =", qsTr("Volume")],
+                            ["M", qsTr("Mute")],
+                            ["⇧M", qsTr("Gap bars")]
                         ]
                     }
 
@@ -1438,10 +1487,10 @@ ApplicationWindow {
                         title: qsTr("Window")
                         keys: [
                             ["P", qsTr("Presets")],
-                            ["V", qsTr("Visualization")],
+                            ["V", qsTr("Beat view")],
                             ["G", qsTr("Glass")],
                             ["F", qsTr("Full screen")],
-                            ["Ctrl←→", qsTr("Beats earlier / later")],
+                            ["Ctrl←→", qsTr("Visual sync")],
                             ["Q", qsTr("Quit")]
                         ]
                     }
@@ -1469,7 +1518,7 @@ ApplicationWindow {
             Item { Layout.fillHeight: true }
 
             Note {
-                text: qsTr("Shift for bigger steps. Click the tempo to tap, a beat to accent. Scroll a value to change it.")
+                text: qsTr("Shift for bigger steps. Click the tempo to tap, a beat to accent or silence it. Scroll a value to change it.")
             }
         }
     }

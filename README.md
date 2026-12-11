@@ -8,13 +8,13 @@ Choose **Constant** to hold the start tempo, **Gradual** to move smoothly toward
 
 ## The window
 
-The big number is the tempo now. Under it, one line shows what shapes the clicks: beats per bar, clicks per beat, the sound and the volume (and *count-in* when it is on). Click or scroll any of them to change it.
+The big number is the tempo now. Under it, one line shows what shapes the clicks: beats per bar, clicks per beat, the sound and the volume (click it to mute). A second line shows the count-in and the gap bars when they are on. Click or scroll any of them to change it. In a gap bar there are no clicks and the beats on screen dim, so you keep the pulse yourself.
 
 In Gradual and Stepwise, a strip shows the ramp: the start tempo, a dot for where the tempo is now, and the end tempo, with how the ramp runs and how much of it is left. Scroll the numbers to change them, scroll the line under them for the ramp's length, and click it to switch between bars and time. At the foot are Play and the three modes.
 
 While playing, everything but the tempo, the beats, the ramp and Play fades away after a moment, and comes back when you move the mouse or change something. The window can be any size, and everything grows with it; F makes it full screen.
 
-The beats can be drawn four ways: **Balls** bounce as their beat sounds; a **Pendulum** reaches the end of its swing on each click, so you see the next beat coming; a **Ring** shows the bar as a circle with a dot going round once a bar; and a **Pulse** swells on each click, for reading from across the room. Click a beat to accent it.
+The beats can be drawn four ways: **Balls** bounce as their beat sounds; a **Pendulum** reaches the end of its swing on each click, so you see the next beat coming; a **Ring** shows the bar as a circle with a dot going round once a bar; and a **Pulse** swells on each click, for reading from across the room. Click a beat to cycle it through accented, silent and normal. A silent beat has no click, but its subdivisions still sound, so silencing every beat with two clicks per beat leaves just the offbeats.
 
 ## Shortcuts
 
@@ -34,6 +34,8 @@ The beats can be drawn four ways: **Balls** bounce as their beat sounds; a **Pen
 | D | Cycle clicks per beat: quarters, eighths, eighth-note triplets, sixteenths, sixteenth-note quintuplets and sextuplets |
 | S | Switch click sound (Beep, Wood) |
 | - = | Change volume |
+| M | Mute the clicks; the beats on screen keep going |
+| Shift+M | Gap bars: some bars with clicks, then some without (1 and 1, 2 and 2, 4 and 4, off) |
 | V | Cycle beat visualization (Balls, Pendulum, Ring, Pulse) |
 | P | Show or hide presets (1–5 loads a slot, Ctrl+1–5 saves to it, while they are open) |
 | G | Toggle glass background |

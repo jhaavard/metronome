@@ -329,13 +329,23 @@ private slots:
         QCOMPARE(backend.startBpm(), 60);
     }
 
-    void accentsToggleAndAreKept() {
+    void beatsCycleAndAreKept() {
         {
             Backend backend(settingsFile());
             QCOMPARE(backend.accents(), 1);
-            backend.toggleAccent(2);
-            backend.toggleAccent(0);
+            // Normal, accented, silent, normal again.
+            backend.cycleBeat(2);
+            QCOMPARE(backend.accents(), 0b101);
+            backend.cycleBeat(0);
             QCOMPARE(backend.accents(), 0b100);
+            QCOMPARE(backend.silentBeats(), 0b001);
+            backend.cycleBeat(1);
+            backend.cycleBeat(1);
+            backend.cycleBeat(1);
+            QCOMPARE(backend.silentBeats(), 0b001);
+            backend.cycleGap();
+            backend.cycleGap();
+            backend.toggleMute();
             backend.cycleSubdivision();
             QCOMPARE(backend.subdivision(), 2);
             backend.nudgeVolume(50);
@@ -356,11 +366,46 @@ private slots:
         QCOMPARE(backend.visualization(), int(Backend::Ring));
         QVERIFY(backend.countIn());
         QCOMPARE(backend.visualOffset(), -15);
-        backend.toggleAccent(0);
+        QCOMPARE(backend.silentBeats(), 0b001);
+        QCOMPARE(backend.gapPlay(), 2);
+        QCOMPARE(backend.gapMute(), 2);
+        QVERIFY(backend.muted());
+        backend.cycleBeat(0);
         backend.setSubdivision(1);
         backend.loadPreset(0);
         QCOMPARE(backend.accents(), 0b100);
         QCOMPARE(backend.subdivision(), 2);
+    }
+
+    void gapBarsAreSilent() {
+        RampConfig config;
+        config.startBpm = 60;
+        config.beatsPerBar = 2;
+        config.countIn = true;
+        config.gapPlay = 2;
+        config.gapMute = 1;
+        BeatClock clock(1000, 0);
+        QList<bool> silent;
+        for (int tick = 0; tick < 14000; ++tick)
+            if (clock.tick(config) == BeatClock::Beat && clock.beatInBar() == 0)
+                silent << clock.silentBar();
+        // The count-in, then two bars on and one off.
+        QCOMPARE(silent, (QList<bool>{false, false, false, true, false, false, true}));
+    }
+
+    void gapCycles() {
+        Backend backend(settingsFile());
+        QList<int> play;
+        for (int i = 0; i < 4; ++i) {
+            backend.cycleGap();
+            play << backend.gapPlay();
+        }
+        QCOMPARE(play, (QList<int>{1, 2, 4, 0}));
+        backend.nudgeGapMute(3);
+        QCOMPARE(backend.gapPlay(), 1);
+        QCOMPARE(backend.gapMute(), 3);
+        backend.nudgeGapMute(-3);
+        QCOMPARE(backend.gapPlay(), 0);
     }
 
     void aNewBarLengthStartsWithTheNextBar() {
