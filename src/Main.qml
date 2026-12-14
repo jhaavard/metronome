@@ -812,8 +812,8 @@ ApplicationWindow {
                 opacity: win.chromeOpacity
 
                 // Each mode drawn as the tempo it makes over time, a small
-                // solid chart on a shared floor: a level block, a rising
-                // wedge, a stair. The name shows as it is chosen.
+                // soft chart on a shared floor: a level mound, a rise
+                // easing up, a stair. The name shows as it is chosen.
                 Repeater {
                     model: 3
                     delegate: Item {
@@ -836,26 +836,45 @@ ApplicationWindow {
                             onPaint: {
                                 const context = getContext("2d")
                                 context.reset()
-                                // On whole pixels, so the edges are crisp.
-                                const w = Math.round(width), h = Math.round(height)
-                                const level = share => Math.round(h * (1 - share))
+                                const w = width, h = height
+                                const level = share => h * (1 - share)
+                                // The outline, as corners round which it
+                                // turns softly: by r, less at the floor.
+                                const soft = 0.24 * h, foot = 0.08 * h
+                                let points
+                                if (modeItem.index === 0) {
+                                    points = [[0, h, foot], [0, level(0.5), soft], [w, level(0.5), soft], [w, h, foot]]
+                                } else if (modeItem.index === 1) {
+                                    // Easing up from low to the top.
+                                    points = [[0, h, foot]]
+                                    for (let i = 0; i <= 12; ++i) {
+                                        const t = i / 12
+                                        const eased = t * t * (3 - 2 * t)
+                                        points.push([t * w, level(0.16 + 0.84 * eased), i === 0 || i === 12 ? soft : 0])
+                                    }
+                                    points.push([w, h, foot])
+                                } else {
+                                    points = [[0, h, foot]]
+                                    for (let i = 0; i < 3; ++i) {
+                                        points.push([i * w / 3, level((i + 1) / 3), soft])
+                                        points.push([(i + 1) * w / 3, level((i + 1) / 3), i === 2 ? soft : soft * 0.6])
+                                    }
+                                    points.push([w, h, foot])
+                                }
                                 context.fillStyle = ink
                                 context.beginPath()
-                                context.moveTo(0, h)
-                                if (modeItem.index === 0) {
-                                    context.lineTo(0, level(0.5))
-                                    context.lineTo(w, level(0.5))
-                                } else if (modeItem.index === 1) {
-                                    context.lineTo(0, level(0.14))
-                                    context.lineTo(w, 0)
-                                } else {
-                                    // One solid stair, three treads.
-                                    for (let i = 0; i < 3; ++i) {
-                                        context.lineTo(Math.round(i * w / 3), level((i + 1) / 3))
-                                        context.lineTo(Math.round((i + 1) * w / 3), level((i + 1) / 3))
-                                    }
+                                const n = points.length
+                                const half = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+                                const start = half(points[n - 1], points[0])
+                                context.moveTo(start[0], start[1])
+                                for (let i = 0; i < n; ++i) {
+                                    const corner = points[i], next = points[(i + 1) % n]
+                                    const to = half(corner, next)
+                                    if (corner[2] > 0)
+                                        context.arcTo(corner[0], corner[1], to[0], to[1], corner[2])
+                                    else
+                                        context.lineTo(corner[0], corner[1])
                                 }
-                                context.lineTo(w, h)
                                 context.closePath()
                                 context.fill()
                             }
