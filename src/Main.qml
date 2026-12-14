@@ -662,6 +662,9 @@ ApplicationWindow {
                 }
             }
 
+            // A little room, so the row of beats and the ramp read apart.
+            Item { Layout.preferredHeight: 4 * win.zoom }
+
             // The ramp: start, where the tempo is now, and end, with how
             // long it runs and how much is left.
             ColumnLayout {
@@ -702,6 +705,26 @@ ApplicationWindow {
                             color: theme.foreground
                             opacity: win.inkMid
                         }
+                        // Stepwise, a tick where each step lands between the
+                        // start and the end, brighter once passed; none when
+                        // they would crowd into a blur.
+                        Repeater {
+                            id: rampSteps
+                            objectName: "rampSteps"
+                            readonly property int span: Math.abs(backend.endBpm - backend.startBpm)
+                            readonly property int steps: Math.ceil(span / Math.max(1, backend.stepBpm))
+                            readonly property real room: parent.width - rampPosition.width
+                            model: backend.rampMode === 2 && steps > 1 && room / steps >= 6 * win.textZoom ? steps - 1 : 0
+                            Rectangle {
+                                required property int index
+                                readonly property real fraction: (index + 1) * backend.stepBpm / rampSteps.span
+                                anchors.verticalCenter: parent.verticalCenter
+                                x: Math.round(rampPosition.width / 2 + rampSteps.room * fraction - width / 2)
+                                width: 1
+                                height: 6 * win.textZoom
+                                color: fraction <= win.rampTempoFraction + 1e-6 ? win.tint(win.inkMid) : win.tint(0.3)
+                            }
+                        }
                         // Kept within the track, so it never meets the numbers.
                         Rectangle {
                             id: rampPosition
@@ -712,6 +735,12 @@ ApplicationWindow {
                             radius: width / 2
                             x: (parent.width - width) * win.rampTempoFraction
                             color: theme.foreground
+                            // Stepwise, it glides onto each step; Gradual
+                            // moves it smoothly already.
+                            Behavior on x {
+                                enabled: backend.rampMode === 2
+                                NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
+                            }
                         }
                     }
 
@@ -736,11 +765,13 @@ ApplicationWindow {
                         onStepped: (steps, big) => win.nudgeRampLength(steps, big)
                     }
 
+                    // Only while playing: stopped, it would repeat the length.
                     Label {
                         objectName: "rampRemaining"
                         text: win.rampRemainingLabel
                         color: theme.foreground
-                        opacity: win.inkMid
+                        opacity: backend.playing ? win.inkMid : 0
+                        Behavior on opacity { NumberAnimation { duration: 200 } }
                         font.pixelSize: win.textS
                     }
                 }

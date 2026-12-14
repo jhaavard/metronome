@@ -851,6 +851,10 @@ private slots:
         auto *remaining = item(window->contentItem(), "rampRemaining");
         QVERIFY(remaining);
         QCOMPARE(remaining->property("text").toString(), QString("17 bars left"));
+        // Gradual has no steps to mark on the ramp.
+        auto *steps = item(window->contentItem(), "rampSteps");
+        QVERIFY(steps);
+        QCOMPARE(steps->property("count").toInt(), 0);
 
         // The mode switch picks a mode at a click.
         auto *stepwise = mode->childItems().at(2);
@@ -862,6 +866,9 @@ private slots:
         auto *interval = item(window->contentItem(), "rampInterval");
         QVERIFY(interval);
         QCOMPARE(interval->property("text").toString(), QString("+3 BPM every 4 bars"));
+        // A tick where each step lands, short of the end.
+        const int span = std::abs(backend.endBpm() - backend.startBpm());
+        QCOMPARE(steps->property("count").toInt(), (span + 2) / 3 - 1);
         QTest::keyClick(window, Qt::Key_E);
         QCOMPARE(interval->property("text").toString(), QString("+3 BPM every 4 bars · loops"));
 
