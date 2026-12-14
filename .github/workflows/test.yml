@@ -26,7 +26,7 @@ jobs:
       - name: Install the package's dependencies
         # Once the app is in omarchy-pkgs, its PKGBUILD is the one list of what it needs; until then, this list is.
         run: |
-          deps=(qt6-base qt6-declarative qt6-multimedia)
+          deps=(qt6-base qt6-declarative qt6-multimedia qt6-shadertools)
           if curl -fsSL "https://raw.githubusercontent.com/omacom/omarchy-pkgs/master/pkgbuilds/tempo/PKGBUILD" -o "$RUNNER_TEMP/PKGBUILD"; then
             source "$RUNNER_TEMP/PKGBUILD"
             deps=("${depends[@]}" "${makedepends[@]}" "${checkdepends[@]}")

@@ -8,13 +8,13 @@ Choose **Constant** to hold the start tempo, **Gradual** to move smoothly toward
 
 ## The window
 
-The big number is the tempo now. Under it, one line shows what shapes the clicks: beats per bar, clicks per beat, the sound and the volume (click it to mute). A second line shows the gap bars when they are on. Click or scroll any of them to change it. In a gap bar there are no clicks and the beats on screen dim, so you keep the pulse yourself.
+The big number is the tempo now. Either side of Play are the settings that shape the clicks: clicks per beat on the left, with the gap bars under it when they are on, and the volume on the right (click it to mute). Click or scroll any of them to change it. To change the beats per bar, scroll the row of beats or press ← →. A new number of beats per bar starts a new bar on the next click, from beat 1. In a gap bar there are no clicks and the beats on screen dim, so you keep the pulse yourself.
 
 In Gradual and Stepwise, a strip shows the ramp: the start tempo, a dot for where the tempo is now, and the end tempo, with how the ramp runs and how much of it is left. Scroll the numbers to change them, scroll the line under them for the ramp's length, and click it to switch between bars and time. At the foot are Play and the three modes.
 
 While playing, everything but the tempo, the beats, the ramp and Play fades away after a moment, and comes back when you move the mouse or change something. The window can be any size, and everything grows with it; F makes it full screen.
 
-The beats can be drawn four ways: **Balls** bounce as their beat sounds; a **Pendulum** reaches the end of its swing on each click, so you see the next beat coming; a **Ring** shows the bar as a circle with a dot going round once a bar; and a **Pulse** swells on each click, for reading from across the room. Click a beat to cycle it through accented, silent and normal. A silent beat has no click, but its subdivisions still sound, so silencing every beat with two clicks per beat leaves just the offbeats.
+The beats are drawn as a faded scene in the band between the tempo and the row of beats, in six ways: a **Tunnel**, filling the whole window, sends every click's frame, shaped like the window, rushing toward you, a bar's worth in sight ahead with the beats numbered, each untwisting to lock into the gate as it sounds; **Drops** are small balls falling like rain from the top of the window into still water, each beat's ball landing on its place across the water as it sounds and sinking; the water line is one surface, so the waves from each landing run on and add up with the next ones'; a **Trace** sweeps across the window once a bar like a heart monitor, every click a heartbeat spike on a glowing line, with the last bar dimly ahead of the cursor, flatlining when you stop; a **Polygon** with a side per beat hops in place, turning a side's worth and landing on the next side as that beat sounds (two beats are a bar flipping end over end, one a bouncing ball), and flows into its new shape when the beats per bar change; a **Jelly**, a soft ball, hops along the bar under gravity, squashing and wobbling as it lands on each beat's place with the click, and leaps back to beat 1 at the end of the bar; and a **Fractal** dives endlessly into a whirl of nested polygons, a side per beat, their corners spiralling into the middle: each beat it zooms twice as deep, landing on the click, and it never reaches the bottom. Under the tempo, a row of dots shows the bar, one per beat, the beat now lit. Click a dot to cycle its beat through accented, silent and normal. A silent beat has no click, but its subdivisions still sound, so silencing every beat with two clicks per beat leaves just the offbeats.
 
 ## Presets
 
@@ -35,11 +35,10 @@ P opens nine preset slots. Saving to one (its disk icon, or Ctrl+1–9) asks for
 | E | What happens at the ramp's end: hold the end tempo, loop the ramp, or stop |
 | ← → | Change beats per bar |
 | D | Cycle clicks per beat: quarters, eighths, eighth-note triplets, sixteenths, sixteenth-note quintuplets and sextuplets |
-| S | Switch click sound (Beep, Wood) |
 | - = | Change volume |
 | M | Mute the clicks; the beats on screen keep going |
 | Shift+M | Gap bars: some bars with clicks, then some without (1 and 1, 2 and 2, 4 and 4, off) |
-| V | Cycle beat visualization (Balls, Pendulum, Ring, Pulse) |
+| V | Cycle beat visualization (Tunnel, Drops, Trace, Polygon, Jelly, Fractal) |
 | P | Show or hide presets (1–9 loads a slot, Ctrl+1–9 saves to it, while they are open) |
 | G | Toggle glass background |
 | F | Toggle full screen |

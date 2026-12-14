@@ -63,7 +63,7 @@ struct ClockPosition {
 // no audio) and says on which tick each beat starts, following the ramp.
 // Switching the mode, or between bars and time, starts the ramp again from
 // the next beat, so the tempo never jumps. A new number of beats per bar
-// starts with the next bar.
+// starts a new bar on the next beat, from beat 1.
 class BeatClock {
 public:
     BeatClock(int rate, qint64 leadInTicks) : m_rate(rate), m_leadIn(leadInTicks) { restart(); }
@@ -131,7 +131,6 @@ class Backend : public QObject {
     Q_PROPERTY(bool silentBar READ silentBar NOTIFY silentBarChanged)
     Q_PROPERTY(bool muted READ muted NOTIFY mutedChanged)
     Q_PROPERTY(int volume READ volume NOTIFY volumeChanged)
-    Q_PROPERTY(int sound READ sound NOTIFY soundChanged)
     Q_PROPERTY(double rampFraction READ rampFraction NOTIFY rampProgressChanged)
     Q_PROPERTY(int rampRemaining READ rampRemaining NOTIFY rampProgressChanged)
     Q_PROPERTY(int pulse READ pulse NOTIFY pulseChanged)
@@ -179,14 +178,14 @@ public:
     bool silentBar() const { return m_silentBar; }
     bool muted() const { return m_muted; }
     int volume() const { return m_volume; }
-    int sound() const { return m_sound; }
     double rampFraction() const { return m_progress.fraction; }
     int rampRemaining() const { return m_progress.remaining; }
     int pulse() const { return m_pulse; }
     QString rampModeName() const;
     bool glass() const { return m_glass; }
-    // How the beats are drawn: Balls, Pendulum, Ring or Pulse.
-    enum Visualization { Balls = 0, Pendulum = 1, Ring = 2, Pulse = 3 };
+    // How the beats are drawn, each a scene across the window. Kept in the
+    // settings by name (visualizationNames), so the order can change.
+    enum Visualization { Tunnel = 0, Drops = 1, Trace = 2, Polygon = 3, Jelly = 4, Fractal = 5 };
     Q_ENUM(Visualization)
     int visualization() const { return m_visualization; }
     bool audioFailed() const { return m_audioFailed; }
@@ -212,7 +211,6 @@ public:
     void setGap(int play, int mute);
     void setMuted(bool muted);
     void setVolume(int percent);
-    void setSound(int sound);
     void setRampEnd(int end);
     void setVisualOffset(int ms);
 
@@ -242,8 +240,6 @@ public:
     Q_INVOKABLE void toggleMute();
     Q_INVOKABLE void cycleSubdivision();
     Q_INVOKABLE void nudgeSubdivision(int delta);
-    Q_INVOKABLE void nudgeSound(int delta);
-    Q_INVOKABLE void cycleSound();
     Q_INVOKABLE void nudgeVolume(int delta);
     Q_INVOKABLE void nudgeVisualOffset(int delta);
     Q_INVOKABLE QVariantMap preset(int slot) const;
@@ -273,7 +269,6 @@ signals:
     void subdivisionChanged();
     void accentsChanged();
     void volumeChanged();
-    void soundChanged();
     void rampProgressChanged();
     void pulseChanged();
     void glassChanged();
@@ -323,13 +318,12 @@ private:
     bool m_goalReached = false;
     bool m_stopAtEnd = false;
     bool m_glass = true;
-    int m_visualization = Balls;
+    int m_visualization = Tunnel;
     int m_presetRevision = 0;
     int m_configRevision = 0;
     std::array<QVariantMap, 9> m_presets;
 
     int m_volume = 85;
-    int m_sound = 0;
     QList<qint64> m_taps;
     int m_tapCount = 0;
     QElapsedTimer m_tapClock;

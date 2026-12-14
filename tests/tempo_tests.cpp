@@ -10,12 +10,14 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest>
 
 #include "backend.h"
 #include "theme.h"
 #include "translator.h"
+#include "waterline.h"
 
 namespace {
 
@@ -173,7 +175,10 @@ class TempoTests : public QObject {
     }
 
 private slots:
-    void initTestCase() { QQuickStyle::setStyle("Material"); }
+    void initTestCase() {
+        QQuickStyle::setStyle("Material");
+        WaterLine::registerType();
+    }
 
     void clampsBpm() {
         Backend backend(settingsFile());
@@ -329,6 +334,29 @@ private slots:
         QCOMPARE(backend.startBpm(), 60);
     }
 
+    // The view was once kept by its number, in a list that has since
+    // changed: a view still here is found by name, one gone falls back to
+    // the first.
+    void anOldViewNumberCarriesOver() {
+        for (const auto &[number, view] : {std::pair{12, Backend::Tunnel}, std::pair{6, Backend::Drops},
+                                           std::pair{0, Backend::Tunnel}, std::pair{3, Backend::Tunnel},
+                                           std::pair{5, Backend::Tunnel}, std::pair{8, Backend::Tunnel}}) {
+            QFile::remove(settingsFile());
+            {
+                QSettings stored(settingsFile(), QSettings::IniFormat);
+                stored.setValue("current/visualization", number);
+            }
+            Backend backend(settingsFile());
+            QCOMPARE(backend.visualization(), int(view));
+            backend.cycleVisualization();
+            backend.cycleVisualization();
+        }
+        // Now kept by name.
+        QSettings stored(settingsFile(), QSettings::IniFormat);
+        QVERIFY(stored.contains("current/view"));
+        QVERIFY(!stored.contains("current/visualization"));
+    }
+
     void beatsCycleAndAreKept() {
         {
             Backend backend(settingsFile());
@@ -350,8 +378,6 @@ private slots:
             QCOMPARE(backend.subdivision(), 2);
             backend.nudgeVolume(50);
             QCOMPARE(backend.volume(), 100);
-            backend.cycleSound();
-            QCOMPARE(backend.sound(), 1);
             backend.cycleVisualization();
             backend.cycleVisualization();
             backend.nudgeVisualOffset(-15);
@@ -361,8 +387,7 @@ private slots:
         QCOMPARE(backend.accents(), 0b100);
         QCOMPARE(backend.subdivision(), 2);
         QCOMPARE(backend.volume(), 100);
-        QCOMPARE(backend.sound(), 1);
-        QCOMPARE(backend.visualization(), int(Backend::Ring));
+        QCOMPARE(backend.visualization(), int(Backend::Trace));
         QCOMPARE(backend.visualOffset(), -15);
         QCOMPARE(backend.silentBeats(), 0b001);
         QCOMPARE(backend.gapPlay(), 2);
@@ -425,20 +450,21 @@ private slots:
         QCOMPARE(backend.gapPlay(), 0);
     }
 
-    void aNewBarLengthStartsWithTheNextBar() {
+    void aNewBarLengthStartsABarOnTheNextBeat() {
         RampConfig config;
         config.startBpm = 60;
         BeatClock clock(1000, 0);
         QList<int> beats;
         for (int tick = 0; tick < 9000; ++tick) {
-            // Down to three beats a bar halfway through the first bar.
+            // Down to three beats a bar halfway through the first bar: the
+            // next beat is beat 1 of a bar of three.
             if (tick == 1500)
                 config.beatsPerBar = 3;
             if (clock.tick(config) == BeatClock::Beat)
                 beats << clock.beatInBar();
         }
-        QCOMPARE(beats, (QList<int>{0, 1, 2, 3, 0, 1, 2, 0, 1}));
-        QCOMPARE(clock.bars(), 3);
+        QCOMPARE(beats, (QList<int>{0, 1, 0, 1, 2, 0, 1, 2, 0}));
+        QCOMPARE(clock.bars(), 4);
     }
 
     void aLoopingRampStartsAgain() {
@@ -801,12 +827,12 @@ private slots:
         QCOMPARE(item(window->contentItem(), "subdivisionSetting")->property("clicks").toInt(), 2);
         QCOMPARE(toast->property("text").toString(), QString("Eighth notes"));
         QTest::keyClick(window, Qt::Key_Right);
-        QCOMPARE(item(window->contentItem(), "beatsPerBar")->property("text").toString(), QString("5/4"));
+        QCOMPARE(backend.beatsPerBar(), 5);
 
         // V cycles the ways of drawing the beats; each one runs a few beats
         // without a warning, and the choice is kept.
         backend.setStartBpm(240);
-        const QStringList views{"Pendulum", "Ring", "Pulse", "Balls"};
+        const QStringList views{"Drops", "Trace", "Polygon", "Jelly", "Fractal", "Tunnel"};
         for (const QString &name : views) {
             QTest::keyClick(window, Qt::Key_V);
             QCOMPARE(toast->property("text").toString(), name);
@@ -814,7 +840,7 @@ private slots:
             QTest::qWait(400);
             backend.stop();
         }
-        QCOMPARE(backend.visualization(), int(Backend::Balls));
+        QCOMPARE(backend.visualization(), int(Backend::Tunnel));
 
         // While playing, the settings fade after a moment and come back on a change.
         auto *settings = item(window->contentItem(), "settings");

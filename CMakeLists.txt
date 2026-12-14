@@ -9,7 +9,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 DBus Multimedia Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 DBus Multimedia ShaderTools Test)
 
 # Everything but main.cpp, shared by the app and the tests, so each source
 # compiles once and a new file in src/ needs no line here.
@@ -23,12 +23,16 @@ target_compile_options(tempo_core PUBLIC -Wall -Wextra)
 
 add_executable(tempo src/main.cpp src/resources.qrc)
 target_link_libraries(tempo PRIVATE tempo_core)
+# Shaders are compiled at build time into the resources, as :/shaders/*.qsb.
+file(GLOB tempo_shaders CONFIGURE_DEPENDS src/shaders/*.frag)
+qt_add_shaders(tempo "tempo_shaders" PREFIX "/" BASE src FILES ${tempo_shaders})
 target_compile_definitions(tempo PRIVATE TEMPO_VERSION="${PROJECT_VERSION}")
 
 # The tests load the real Main.qml, so they carry the resources too.
 enable_testing()
 add_executable(tempo_tests tests/tempo_tests.cpp src/resources.qrc)
 target_link_libraries(tempo_tests PRIVATE tempo_core Qt6::Test)
+qt_add_shaders(tempo_tests "tempo_tests_shaders" PREFIX "/" BASE src FILES ${tempo_shaders})
 add_test(NAME tempo_tests COMMAND tempo_tests)
 set_tests_properties(tempo_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 

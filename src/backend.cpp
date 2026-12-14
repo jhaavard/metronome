@@ -79,7 +79,8 @@ BeatClock::Event BeatClock::tick(const RampConfig &config) {
     if (m_untilBeat <= 0) {
         ++m_beats;
         event = Beat;
-        if (m_beats == 1 || m_beatInBar + 1 >= m_barLength) {
+        // A new number of beats per bar starts a bar at once, from beat 1.
+        if (m_beats == 1 || m_beatInBar + 1 >= m_barLength || config.beatsPerBar != m_barLength) {
             m_beatInBar = 0;
             m_barLength = std::max(1, config.beatsPerBar);
             ++m_bars;
@@ -120,27 +121,15 @@ namespace {
 
 enum ClickKind { Accent, Normal, Offbeat };
 
-// One sample of a click, or NaN once it has ended. The sounds are Beep (a
-// short sine) and Wood (two inharmonic partials, like a block); an accent is
-// louder, a subdivision quieter.
-double clickSample(int sound, ClickKind kind, int position, int rate) {
+// One sample of a click, or NaN once it has ended: a short sine beep, an
+// accent higher and louder, a subdivision quieter.
+double clickSample(ClickKind kind, int position, int rate) {
     const double t = static_cast<double>(position) / rate;
     const double level = kind == Accent ? 1.0 : kind == Normal ? 0.64 : 0.36;
-    switch (sound) {
-    case 1: {
-        if (t > 0.045)
-            return std::nan("");
-        const double f = kind == Accent ? 1050.0 : 1400.0;
-        return 0.4 * level * std::exp(-t * 110.0)
-            * (std::sin(2.0 * M_PI * f * t) + 0.5 * std::sin(2.0 * M_PI * f * 2.76 * t));
-    }
-    default: {
-        if (t > (kind == Accent ? 0.035 : 0.025))
-            return std::nan("");
-        const double f = kind == Accent ? 1760.0 : 880.0;
-        return 0.55 * level * std::exp(-t * (kind == Accent ? 55.0 : 70.0)) * std::sin(2.0 * M_PI * f * t);
-    }
-    }
+    if (t > (kind == Accent ? 0.035 : 0.025))
+        return std::nan("");
+    const double f = kind == Accent ? 1760.0 : 880.0;
+    return 0.55 * level * std::exp(-t * (kind == Accent ? 55.0 : 70.0)) * std::sin(2.0 * M_PI * f * t);
 }
 
 } // namespace
@@ -190,8 +179,6 @@ public:
         m_gapPlay.store(c.gapPlay, std::memory_order_relaxed);
         m_gapMute.store(c.gapMute, std::memory_order_relaxed);
     }
-
-    void setSound(int sound) { m_sound.store(sound, std::memory_order_relaxed); }
 
     void startMetronome() {
         publish({});
@@ -256,7 +243,6 @@ private:
         const int channels = std::max(1, m_format.channelCount());
         const qsizetype frameCount = samples.size() / channels;
         const int sampleRate = m_format.sampleRate();
-        const int sound = m_sound.load(std::memory_order_relaxed);
         for (qsizetype frame = 0; frame < frameCount; ++frame) {
             const BeatClock::Event event = m_clock.tick(config);
             const bool silent = m_clock.silentBar()
@@ -269,7 +255,7 @@ private:
 
             double value = 0.0;
             if (m_clickPosition >= 0) {
-                value = clickSample(sound, m_clickKind, m_clickPosition++, sampleRate);
+                value = clickSample(m_clickKind, m_clickPosition++, sampleRate);
                 if (std::isnan(value)) {
                     value = 0.0;
                     m_clickPosition = -1;
@@ -329,7 +315,6 @@ private:
     std::atomic<int> m_silentBeats{0};
     std::atomic<int> m_gapPlay{0};
     std::atomic<int> m_gapMute{0};
-    std::atomic<int> m_sound{0};
     std::atomic<bool> m_playing{false};
     std::atomic<int> m_generation{0};
     std::atomic<int> m_beatCount{0};
@@ -357,6 +342,23 @@ const QStringList &configKeys() {
 
 } // namespace
 
+// The ways of drawing the beats, in the order V goes through them.
+static const QStringList &visualizationNames() {
+    static const QStringList names{"Tunnel", "Drops", "Trace", "Polygon", "Jelly", "Fractal"};
+    return names;
+}
+
+// The view kept in the settings: by name, or by its number before views were
+// kept by name; one that has gone falls back to the first.
+static int visualizationFromSettings(const QVariantMap &current) {
+    if (current.contains(QStringLiteral("view")))
+        return std::max<int>(0, visualizationNames().indexOf(current.value(QStringLiteral("view")).toString()));
+    static const QStringList numbered{"Balls", "Pendulum", "Ring", "Pulse", "Polygon", "Baton", "Drops",
+                                      "Trace", "Bloom", "Liquid", "Tesseract", "Lissajous", "Tunnel"};
+    const QString name = numbered.value(current.value(QStringLiteral("visualization"), -1).toInt());
+    return std::max<int>(0, visualizationNames().indexOf(name));
+}
+
 Backend::Backend(const QString &settingsFile, QObject *parent) : QObject(parent), m_settingsFile(settingsFile) {
     auto stored = settings();
     for (int i = 0; i < static_cast<int>(m_presets.size()); ++i) {
@@ -382,9 +384,7 @@ Backend::Backend(const QString &settingsFile, QObject *parent) : QObject(parent)
     m_glass = current.value(QStringLiteral("glass"), m_glass).toBool();
     m_volume = std::clamp(current.value(QStringLiteral("volume"), m_volume).toInt(), 0, 100);
     m_muted = current.value(QStringLiteral("muted"), false).toBool();
-    m_sound = std::clamp(current.value(QStringLiteral("sound"), m_sound).toInt(), 0, 1);
-    m_visualization = std::clamp(current.value(QStringLiteral("visualization"), m_visualization).toInt(),
-                                 int(Balls), int(Pulse));
+    m_visualization = visualizationFromSettings(current);
     m_visualOffset = std::clamp(current.value(QStringLiteral("visualOffset"), 0).toInt(), -200, 200);
     stored.reset();
 
@@ -475,8 +475,9 @@ void Backend::saveSettings() {
     stored->setValue(QStringLiteral("glass"), m_glass);
     stored->setValue(QStringLiteral("volume"), m_volume);
     stored->setValue(QStringLiteral("muted"), m_muted);
-    stored->setValue(QStringLiteral("sound"), m_sound);
-    stored->setValue(QStringLiteral("visualization"), m_visualization);
+    stored->remove(QStringLiteral("sound"));
+    stored->setValue(QStringLiteral("view"), visualizationNames().value(m_visualization));
+    stored->remove(QStringLiteral("visualization"));
     stored->setValue(QStringLiteral("visualOffset"), m_visualOffset);
     stored->endGroup();
 }
@@ -638,9 +639,7 @@ void Backend::applyVolume() {
                                                            QtAudio::LinearVolumeScale));
 }
 void Backend::cycleSubdivision() { setSubdivision(m_config.subdivision % 6 + 1); }
-void Backend::cycleSound() { setSound((m_sound + 1) % 2); }
 void Backend::nudgeSubdivision(int delta) { setSubdivision(m_config.subdivision + delta); }
-void Backend::nudgeSound(int delta) { setSound(((m_sound + delta) % 2 + 2) % 2); }
 void Backend::nudgeVolume(int delta) { setVolume(m_volume + delta); }
 void Backend::nudgeVisualOffset(int delta) { setVisualOffset(m_visualOffset + delta); }
 
@@ -660,17 +659,6 @@ void Backend::setVolume(int percent) {
     m_volume = percent;
     applyVolume();
     emit volumeChanged();
-    m_saveTimer.start();
-}
-
-void Backend::setSound(int sound) {
-    sound = std::clamp(sound, 0, 1);
-    if (m_sound == sound)
-        return;
-    m_sound = sound;
-    if (m_audioSource)
-        m_audioSource->setSound(m_sound);
-    emit soundChanged();
     m_saveTimer.start();
 }
 
@@ -775,7 +763,7 @@ void Backend::toggleGlass() {
 }
 
 void Backend::cycleVisualization() {
-    m_visualization = (m_visualization + 1) % 4;
+    m_visualization = (m_visualization + 1) % visualizationNames().size();
     emit visualizationChanged();
     m_saveTimer.start();
 }
@@ -938,7 +926,6 @@ void Backend::openAudio() {
     if (!m_audioSource) {
         m_audioSource = std::make_unique<ClickAudioGenerator>(m_format);
         m_audioSource->setConfig(m_config);
-        m_audioSource->setSound(m_sound);
     }
     // The callback emits a continuous sample stream (silence between clicks),
     // and schedules each onset against the audio device's sample clock.
