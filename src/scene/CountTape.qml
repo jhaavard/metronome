@@ -1,23 +1,22 @@
 // The count's tape, for the Count and Jumble views: the bar's numbers on
-// a tape that runs from right to left past a playhead, a thin line down
-// the middle of the band. Each beat's number crosses the line just as its
-// click sounds, growing a little and brighter as it comes up to it, so the
-// next few beats are always in sight on the right. When a beat has several
-// clicks, a small dot for each click after the first follows its number
-// on the tape, lighting as it crosses the line in turn. However many beats
-// and clicks, they keep their spacing and the tape simply runs faster. An
-// accented beat's number is filled in the accent colour, another beat's in
-// the text colour, and a silent beat's is only an outline; each that
-// sounds flashes white as it crosses the line. At rest, the tape waits
-// with 1 on the line.
+// a tape that runs from right to left through the middle of the band. Each
+// beat's number reaches the middle just as its click sounds, growing a
+// little and brighter as it comes up to it, so the next few beats are
+// always in sight on the right. When a beat has several clicks, a small
+// dot for each click after the first follows its number on the tape,
+// lighting as it passes the middle in turn. However many beats and clicks,
+// they keep their spacing and the tape simply runs faster. An accented
+// beat's number is filled in the accent colour, another beat's in the
+// text colour, and a silent beat's is only an outline; each that sounds
+// flashes white as it passes. At rest, the tape waits with 1 in the middle.
 //
-// Messy, the numbers come in jumbled, each tilted, sized and nudged off
-// the line its own way; they straighten up in the last beats before the
-// line, cross it in order, and once played go over the playhead as over
-// the edge of a cliff, falling and tumbling away into nothing.
+// Messy, the numbers and dots come in jumbled, each tilted, sized and
+// nudged off the line its own way; they straighten up in the last beats
+// before the middle, pass it in order, and once played float off to the
+// left, each on a smooth curve of its own, fading away.
 //
 // The tape follows the same steered timeline as the Polygon, so each
-// number meets the line on its click however the tempo changes.
+// number reaches the middle on its click however the tempo changes.
 
 import QtQuick
 import QtQuick.Shapes
@@ -33,9 +32,9 @@ Item {
     readonly property int clicks: Math.max(1, scene.subdivision)
     readonly property real band: Math.max(0, scene.bandBottom - scene.bandTop)
     readonly property real middleY: scene.bandTop + band / 2
-    // Where the playhead is, and how big the numbers are; the tape gives
+    // Where the beat now is, the middle, and how big the numbers are; the tape gives
     // each beat room for its number and its clicks' dots.
-    readonly property real playheadX: width / 2
+    readonly property real nowX: width / 2
     readonly property real slot: Math.max(10 * zoom, Math.min(band * 0.85, 90 * zoom))
     readonly property real spacing: slot * 1.15 + (clicks - 1) * slot * 0.5
 
@@ -53,8 +52,8 @@ Item {
     function beatAt(k) {
         return mod(timeline.side + k - (timeline.target - 1), beats) + 1
     }
-    // How near something on the tape is to the playhead, from 1 on the
-    // line to 0 a little way off; and how far in from the window's edges,
+    // How near something on the tape is to the middle, from 1 at the
+    // middle to 0 a little way off; and how far in from the window's edges,
     // where the tape fades out.
     function nearness(along) {
         return Math.max(0, 1 - Math.abs(along - position) * spacing / (slot * 0.6))
@@ -66,22 +65,18 @@ Item {
         const v = Math.sin(id * 12.9898 + purpose * 78.233) * 43758.5453
         return v - Math.floor(v)
     }
-    // How tidy a number is, d beats ahead of the playhead: jumbled three
+    // How tidy a number is, d beats ahead of the middle: jumbled three
     // beats ahead and beyond, and straightening up as it comes in, to be
-    // in line a beat before it crosses.
+    // in line a beat before it reaches the middle.
     function tidiness(d) {
         if (!messy)
             return 1
         const t = Math.max(0, Math.min(1, (3 - d) / 2))
         return t * t * (3 - 2 * t)
     }
-    // The playhead is the edge of a cliff: a played number goes over it,
-    // keeping its pace across, and falls, faster and faster, tumbling,
-    // fading into nothing on the way down. How long it has been falling,
-    // in seconds, and how far it has dropped.
-    readonly property real gravity: 2000 * zoom
-    function falling(d) { return messy && d < 0 ? -d * scene.beatMs / 1000 : 0 }
-    function dropped(d) { const t = falling(d); return gravity * t * t / 2 }
+    // Once played, how far a piece has floated off, in beats since it
+    // passed the middle.
+    function floated(d) { return messy && d < 0 ? -d : 0 }
     function inside(along) {
         const off = Math.abs(along - position) * spacing
         return Math.max(0, Math.min(1, (width / 2 - off) / (width * 0.2)))
@@ -104,15 +99,6 @@ Item {
         font.weight: Font.Bold
     }
 
-    // The playhead.
-    Rectangle {
-        x: Math.round(counter.playheadX - width / 2)
-        y: counter.scene.bandTop
-        width: Math.max(1, Math.round(1.5 * counter.zoom))
-        height: counter.band
-        color: counter.scene.tint(0.35)
-    }
-
     // The tape: enough beats to cross the window, each placed by where it
     // is on the timeline.
     Repeater {
@@ -121,7 +107,7 @@ Item {
             id: place
             required property int index
             // Where it is on the tape, in beats since Start.
-            readonly property int along: Math.floor(counter.position) - Math.ceil(counter.playheadX / counter.spacing) - 1 + index
+            readonly property int along: Math.floor(counter.position) - Math.ceil(counter.nowX / counter.spacing) - 1 + index
             readonly property int beat: counter.beatAt(along)
             readonly property bool silent: counter.marked(counter.scene.silentBeats, beat)
             readonly property bool accented: counter.marked(counter.scene.accents, beat)
@@ -134,7 +120,7 @@ Item {
                 tape: counter
                 along: place.along
 
-                // The number, growing a little and brighter at the line.
+                // The number, growing a little and brighter in the middle.
                 Item {
                     id: numeral
                     // Accented in the accent colour, and the others in the text

@@ -1,5 +1,5 @@
-// Count: the bar counted out on a tape running past a playhead, each
-// number crossing the line as its click sounds (CountTape.qml).
+// Count: the bar counted out on a tape running through the middle, each
+// number reaching it as its click sounds (CountTape.qml).
 
 import QtQuick
 import Tempo
