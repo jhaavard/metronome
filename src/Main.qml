@@ -42,7 +42,7 @@ ApplicationWindow {
     Timer { id: wakeTimer; interval: 2500 }
     function wake() { wakeTimer.restart() }
     readonly property bool resting: backend.playing && !wakeTimer.running
-                                    && !presetPopup.visible && !help.visible
+                                    && !presetPopup.visible && !settingsPanel.visible && !help.visible
     property real chromeOpacity: resting ? 0 : 1
     Behavior on chromeOpacity { NumberAnimation { duration: 400 } }
     Connections {
@@ -66,11 +66,14 @@ ApplicationWindow {
         backend.savePreset(slot)
         notify(qsTr("Saved to slot %1").arg(slot + 1))
     }
-    function togglePopup(popup, other) {
+    // Opens one panel, closing any other, or closes it if it is open.
+    function togglePopup(popup) {
         if (popup.opened) {
             popup.close()
         } else {
-            other.close()
+            for (const other of [presetPopup, settingsPanel, help])
+                if (other !== popup)
+                    other.close()
             popup.open()
         }
     }
@@ -200,8 +203,9 @@ ApplicationWindow {
 
     // Shortcuts
 
-    Shortcut { sequence: "H"; context: Qt.ApplicationShortcut; onActivated: win.togglePopup(help, presetPopup) }
-    Shortcut { sequence: "P"; context: Qt.ApplicationShortcut; onActivated: win.togglePopup(presetPopup, help) }
+    Shortcut { sequence: "H"; context: Qt.ApplicationShortcut; onActivated: win.togglePopup(help) }
+    Shortcut { sequence: "P"; context: Qt.ApplicationShortcut; onActivated: win.togglePopup(presetPopup) }
+    Shortcut { sequence: "S"; context: Qt.ApplicationShortcut; onActivated: win.togglePopup(settingsPanel) }
     Repeater {
         model: backend.presetSlots
         Item {
@@ -262,7 +266,7 @@ ApplicationWindow {
     Item {
         id: appContent
         anchors.fill: parent
-        visible: !presetPopup.visible && !help.visible
+        visible: !presetPopup.visible && !settingsPanel.visible && !help.visible
         LayoutMirroring.enabled: win.rightToLeft
         LayoutMirroring.childrenInherit: true
 
@@ -280,25 +284,80 @@ ApplicationWindow {
             }
         }
 
-        Hint {
+        // The corners: presets on the left; settings and help on the right.
+        IconButton {
             id: presetsHint
+            objectName: "presetsButton"
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.margins: 18
             opacity: win.chromeOpacity
             key: "P"
             label: qsTr("Presets")
-            onActivated: win.togglePopup(presetPopup, help)
+            // A bookmark.
+            draw: context => {
+                context.beginPath()
+                context.moveTo(6, 3.5)
+                context.lineTo(16, 3.5)
+                context.lineTo(16, 18.5)
+                context.lineTo(11, 14.5)
+                context.lineTo(6, 18.5)
+                context.closePath()
+                context.stroke()
+            }
+            onActivated: win.togglePopup(presetPopup)
         }
 
-        Hint {
+        Row {
             anchors.top: parent.top
             anchors.right: parent.right
             anchors.margins: 18
+            spacing: 14
             opacity: win.chromeOpacity
-            key: "H"
-            label: qsTr("Help")
-            onActivated: win.togglePopup(help, presetPopup)
+            IconButton {
+                objectName: "settingsButton"
+                key: "S"
+                label: qsTr("Settings")
+                // A cog: eight teeth round a ring.
+                draw: context => {
+                    context.beginPath()
+                    for (let i = 0; i < 16; ++i) {
+                        const a = (i - 0.5) * Math.PI / 8
+                        const b = (i + 0.5) * Math.PI / 8
+                        const r = i % 2 === 0 ? 8.5 : 6.4
+                        if (i === 0)
+                            context.moveTo(11 + r * Math.cos(a), 11 + r * Math.sin(a))
+                        else
+                            context.lineTo(11 + r * Math.cos(a), 11 + r * Math.sin(a))
+                        context.lineTo(11 + r * Math.cos(b), 11 + r * Math.sin(b))
+                    }
+                    context.closePath()
+                    context.stroke()
+                    context.beginPath()
+                    context.arc(11, 11, 2.6, 0, 2 * Math.PI)
+                    context.stroke()
+                }
+                onActivated: win.togglePopup(settingsPanel)
+            }
+            IconButton {
+                objectName: "helpButton"
+                key: "H"
+                label: qsTr("Help")
+                // A question mark in a ring.
+                draw: context => {
+                    context.beginPath()
+                    context.arc(11, 11, 8.5, 0, 2 * Math.PI)
+                    context.stroke()
+                    context.beginPath()
+                    context.arc(11, 8.8, 2.6, Math.PI * 1.1, Math.PI * 2.35)
+                    context.lineTo(11, 12.6)
+                    context.stroke()
+                    context.beginPath()
+                    context.arc(11, 15.4, 0.9, 0, 2 * Math.PI)
+                    context.fill()
+                }
+                onActivated: win.togglePopup(help)
+            }
         }
 
         // The scene: the beats drawn across the whole window, behind
@@ -776,11 +835,15 @@ ApplicationWindow {
         }
     }
 
-    // The panels, covering the window: P and H open them.
+    // The panels, covering the window: P, S and H open them.
     PresetsPanel {
         id: presetPopup
         onLoadSlot: slot => win.loadPresetSlot(slot)
         onSaveSlot: slot => win.savePresetSlot(slot)
+    }
+
+    SettingsPanel {
+        id: settingsPanel
     }
 
     HelpPanel {

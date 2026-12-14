@@ -226,6 +226,8 @@ public:
     Q_INVOKABLE void toggleRampByTime();
     Q_INVOKABLE void toggleGlass();
     Q_INVOKABLE void cycleView();
+    // Shows this view, by its name (one of views).
+    Q_INVOKABLE void setView(const QString &name);
     Q_INVOKABLE void nudgeStartBpm(int delta);
     Q_INVOKABLE void nudgeEndBpm(int delta);
     Q_INVOKABLE void nudgeBeatsPerBar(int delta);

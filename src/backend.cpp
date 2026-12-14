@@ -778,6 +778,14 @@ void Backend::cycleView() {
     m_saveTimer.start();
 }
 
+void Backend::setView(const QString &name) {
+    if (name == m_view || !Views::names().contains(name))
+        return;
+    m_view = name;
+    emit viewChanged();
+    m_saveTimer.start();
+}
+
 void Backend::togglePlay() {
     if (m_playing) {
         stop();

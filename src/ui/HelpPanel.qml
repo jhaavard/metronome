@@ -91,6 +91,7 @@ Panel {
                     title: qsTr("Window")
                     keys: [
                         ["P", qsTr("Presets")],
+                        ["S", qsTr("Settings")],
                         ["V", qsTr("Beat view")],
                         ["G", qsTr("Glass")],
                         ["F", qsTr("Full screen")],

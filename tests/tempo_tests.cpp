@@ -1065,6 +1065,35 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QVERIFY(!help->property("visible").toBool());
 
+        // Settings: S opens it, and a view picked there is shown; the cog
+        // in the corner opens it too.
+        auto *settingsPanel = window->findChild<QObject *>("settingsPanel");
+        QTest::keyClick(window, Qt::Key_S);
+        QTRY_VERIFY(settingsPanel->property("opened").toBool());
+        // Made by a Repeater, the choices are found through the items.
+        auto *content = settingsPanel->property("contentItem").value<QQuickItem *>();
+        const auto choice = [content](const QString &name) {
+            QList<QQuickItem *> items{content};
+            while (!items.isEmpty()) {
+                QQuickItem *item = items.takeLast();
+                if (item->objectName() == name)
+                    return item;
+                items << item->childItems();
+            }
+            return static_cast<QQuickItem *>(nullptr);
+        };
+        QVERIFY(choice("viewWeave"));
+        QMetaObject::invokeMethod(choice("viewWeave"), "picked");
+        QCOMPARE(backend.view(), QString("Weave"));
+        const int sync = backend.visualOffset();
+        QVERIFY(choice("syncLater"));
+        QMetaObject::invokeMethod(choice("syncLater"), "picked");
+        QCOMPARE(backend.visualOffset(), sync + 5);
+        QTest::keyClick(window, Qt::Key_S);
+        QTRY_VERIFY(!settingsPanel->property("visible").toBool());
+        backend.nudgeVisualOffset(-5);
+        backend.setView("Blank");
+
         auto *presets = window->findChild<QObject *>("presetPopup");
         QTest::keyClick(window, Qt::Key_P);
         QVERIFY(presets->property("opened").toBool());
