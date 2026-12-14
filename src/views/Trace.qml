@@ -5,6 +5,8 @@
 // Behind the cursor the line fades like a screen's afterglow; ahead of
 // it is the last bar, dimmer, so the next spike is in sight before the
 // cursor reaches it. A dot rides the line and leaps on each click.
+// Started, the screen is flat: the first bar's heartbeats are drawn as
+// the cursor first sweeps over them.
 // Stopped, it flatlines: the cursor sweeps on once more, drawing a flat
 // line over the last beats, then the screen settles, flat and dim.
 //
@@ -55,6 +57,10 @@ Item {
     property real swept: 1
     property real settled: 1
     readonly property bool flatlining: !scene.playing && settled < 1
+    // How much of the screen the cursor has drawn since Start, from
+    // just before beat 1; the rest is still flat. Kept after Stop.
+    readonly property real drawnFrom: (lead - 0.1) / beats
+    property real drawn: 1
     // The cursor, a share of the way across.
     function cursorNow() {
         return scene.playing ? (along + lead) / beats : mod(stopCursor + swept, 1)
@@ -136,6 +142,8 @@ Item {
     Connections {
         target: scene
         function onPlayingChanged() {
+            if (scene.playing)
+                trace.drawn = 0
             if (!scene.playing) {
                 // Flatline from where the cursor is now.
                 trace.stopCursor = trace.target > 0 ? trace.mod((trace.along + trace.lead) / trace.beats, 1) : 0
@@ -155,6 +163,7 @@ Item {
         onAdvanced: ms => {
             if (scene.playing) {
                 timeline.advance(ms)
+                trace.drawn = Math.min(1, (trace.position + 0.1) / trace.beats)
             } else if (trace.swept < 1) {
                 // Sweeping on at the tempo it stopped at.
                 trace.swept = Math.min(1, trace.swept + ms / (trace.beats * scene.beatMs))
@@ -248,6 +257,8 @@ Item {
             property real settle: trace.swept < 1 ? 0 : trace.settled
             property real stopCursor: trace.stopCursor
             property real swept: trace.swept
+            property real drawnFrom: trace.drawnFrom
+            property real drawn: trace.drawn
             fragmentShader: "qrc:/shaders/trace.frag.qsb"
         }
     }
