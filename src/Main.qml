@@ -288,6 +288,7 @@ ApplicationWindow {
             // window, between the tempo and the row of beats.
             Scene {
                 id: scene
+                overlay: unfaded
                 bandTop: column.y + bpmLabel.y + bpmLabel.height + 12 * win.zoom
                 bandBottom: column.y + beatRowHolder.y - 6 * win.zoom
                 clearTop: presetsHint.y + presetsHint.height + 8
@@ -329,6 +330,13 @@ ApplicationWindow {
                         dip.restart()
                     }
                 }
+            }
+            // Above the scene and not faded back, for what a view wants to
+            // stand out (Scene.overlay); it still dips with the view.
+            Item {
+                id: unfaded
+                anchors.fill: parent
+                opacity: view.opacity / view.shown
             }
         }
 

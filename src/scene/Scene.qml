@@ -31,6 +31,10 @@ Item {
     // A view drawn to fill the window keeps above this clear, and as much
     // at the bottom: the corner buttons are there.
     property real clearTop: 0
+    // The scene is faded well back behind the controls. What must stand
+    // out goes here instead, parented to this layer over it, which fills
+    // the window as the view does and is not faded back.
+    property Item overlay
 
     // The theme's colours: text, accent and background, and whether the
     // theme is light. colorsChanged() says any of them changed.
