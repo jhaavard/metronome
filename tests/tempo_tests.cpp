@@ -379,6 +379,8 @@ private slots:
         QVERIFY(views.size() >= 2);
         QVERIFY(views.contains("Tunnel"));
         QCOMPARE(Views::fallback(), QString("Tunnel"));
+        // Blank, which draws nothing, comes first: straight after the Tunnel.
+        QCOMPARE(views.value(0), QString("Blank"));
         QStringList sorted = views;
         std::sort(sorted.begin(), sorted.end(), [](const QString &a, const QString &b) {
             return a.compare(b, Qt::CaseInsensitive) < 0;
