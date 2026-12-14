@@ -1096,6 +1096,10 @@ private slots:
         QVERIFY(choice("viewWeave"));
         QMetaObject::invokeMethod(choice("viewWeave"), "picked");
         QCOMPARE(backend.view(), QString("Weave"));
+        // A wide view picked there leaves the window as it is until the
+        // panel closes.
+        QTest::qWait(50);
+        QCOMPARE(window->property("narrowWidth").toInt(), 0);
         const int sync = backend.visualOffset();
         QVERIFY(choice("syncLater"));
         QMetaObject::invokeMethod(choice("syncLater"), "picked");
@@ -1110,6 +1114,7 @@ private slots:
         QVERIFY(!backend.playing());
         QTest::keyClick(window, Qt::Key_S);
         QTRY_VERIFY(!settingsPanel->property("visible").toBool());
+        QTRY_VERIFY(window->property("narrowWidth").toInt() > 0);
         backend.nudgeVisualOffset(-5);
         backend.setView("Zen");
 

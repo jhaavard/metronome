@@ -153,6 +153,10 @@ ApplicationWindow {
         // maximized. Full screen, the width is not the window's own.
         if (win.visibility === Window.FullScreen)
             return
+        // Views picked in the settings are tried out in place: the window
+        // keeps its size until the panel closes, on the view picked last.
+        if (settingsPanel.visible)
+            return
         if (wide && narrowWidth === 0) {
             narrowWidth = win.width
             windowFit.setWidth(Math.min(Math.round(3 * win.width), Math.round(0.75 * Screen.width)))
@@ -844,6 +848,7 @@ ApplicationWindow {
 
     SettingsPanel {
         id: settingsPanel
+        onClosed: win.fitToView()
     }
 
     HelpPanel {
