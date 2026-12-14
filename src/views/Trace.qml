@@ -5,8 +5,9 @@
 // Behind the cursor the line fades like a screen's afterglow; ahead of
 // it is the last bar, dimmer, so the next spike is in sight before the
 // cursor reaches it. A dot rides the line and leaps on each click.
-// Started, the screen is flat: the first bar's heartbeats are drawn as
-// the cursor first sweeps over them.
+// Started, or chosen while playing, the screen is flat: the heartbeats
+// are drawn from the first click on, as the cursor first sweeps over
+// them, and the dot shows from that click.
 // Stopped, it flatlines: the cursor sweeps on once more, drawing a flat
 // line over the last beats, then the screen settles, flat and dim.
 //
@@ -57,10 +58,13 @@ Item {
     property real swept: 1
     property real settled: 1
     readonly property bool flatlining: !scene.playing && settled < 1
-    // How much of the screen the cursor has drawn since Start, from
-    // just before beat 1; the rest is still flat. Kept after Stop.
-    readonly property real drawnFrom: (lead - 0.1) / beats
-    property real drawn: 1
+    // How much of the screen the cursor has drawn since the first
+    // click it caught, from just before that click, and where on the
+    // timeline that was; the rest is still flat. Kept after Stop.
+    property bool begun: false
+    property real drawnFrom: 0
+    property real drawnBase: 0
+    property real drawn: scene.playing ? 0 : 1
     // The cursor, a share of the way across.
     function cursorNow() {
         return scene.playing ? (along + lead) / beats : mod(stopCursor + swept, 1)
@@ -132,6 +136,12 @@ Item {
     Connections {
         target: timeline
         function onClicked(count, afresh) {
+            if (!trace.begun) {
+                // The first click caught: the drawing starts here.
+                trace.begun = true
+                trace.drawnFrom = trace.mod((trace.side + trace.lead - 0.1) / trace.beats, 1)
+                trace.drawnBase = trace.position
+            }
             const i = scene.beat - 1
             if ((scene.silentBeats >> i) & 1)
                 return
@@ -142,8 +152,10 @@ Item {
     Connections {
         target: scene
         function onPlayingChanged() {
-            if (scene.playing)
+            if (scene.playing) {
                 trace.drawn = 0
+                trace.begun = false
+            }
             if (!scene.playing) {
                 // Flatline from where the cursor is now.
                 trace.stopCursor = trace.target > 0 ? trace.mod((trace.along + trace.lead) / trace.beats, 1) : 0
@@ -166,7 +178,7 @@ Item {
         onAdvanced: ms => {
             if (scene.playing) {
                 timeline.advance(ms)
-                trace.drawn = Math.min(1, (trace.position + 0.1) / trace.beats)
+                trace.drawn = trace.begun ? Math.min(1, (trace.position - trace.drawnBase + 0.1) / trace.beats) : 0
             } else if (trace.swept < 1) {
                 // Sweeping on at the tempo it stopped at.
                 trace.swept = Math.min(1, trace.swept + ms / (trace.beats * scene.beatMs))
@@ -269,7 +281,7 @@ Item {
     // The dot on the line at the cursor, with a halo that swells on a click.
     Rectangle {
         id: halo
-        visible: scene.playing
+        visible: scene.playing && trace.begun
         width: (8 + 18 * trace.flash) * scene.zoom
         height: width
         radius: width / 2
@@ -280,7 +292,7 @@ Item {
     }
     Rectangle {
         id: dot
-        visible: scene.playing || trace.swept < 1
+        visible: (scene.playing && trace.begun) || trace.swept < 1
         width: 6 * scene.zoom
         height: width
         radius: width / 2
