@@ -15,7 +15,9 @@ Item {
     id: timeline
     visible: false
 
-    property int beats: backend.beatsPerBar
+    // The view's scene, for the beat.
+    property var scene
+    property int beats: scene.beatsPerBar
     // Where it is, the beat it is heading for, and how fast it gets there,
     // in beats a millisecond.
     property real position: 0
@@ -43,15 +45,15 @@ Item {
     }
 
     Connections {
-        target: beatVisualization
+        target: timeline.scene
         function onBeatStarted(count) {
             timeline.lastSide = timeline.side
-            timeline.side = (backend.beat - 1) % Math.max(1, timeline.beats)
+            timeline.side = (timeline.scene.beat - 1) % Math.max(1, timeline.beats)
             const afresh = count <= 1 || timeline.target - timeline.position > 0.5
             if (afresh)
                 timeline.position = timeline.target
             timeline.target = timeline.target + 1
-            timeline.rate = (timeline.target - timeline.position) / beatVisualization.beatMs
+            timeline.rate = (timeline.target - timeline.position) / timeline.scene.beatMs
             timeline.clicked(count, afresh)
         }
     }

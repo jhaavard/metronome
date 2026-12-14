@@ -11,14 +11,19 @@
 // slows the next beat's turn instead of making the shape jump.
 
 import QtQuick
+import Tempo
 
 Item {
     id: roller
-    readonly property int beats: backend.beatsPerBar
-    readonly property real cx: beatVisualization.focusX
-    readonly property real cy: beatVisualization.focusY
-    readonly property real unit: beatVisualization.reach / 68
-    readonly property color ink: theme.foreground
+    // Its name, as V shows it.
+    readonly property string title: qsTr("Polygon")
+    // Everything this view knows of the app (Scene.qml).
+    required property Scene scene
+    readonly property int beats: scene.beatsPerBar
+    readonly property real cx: width / 2
+    readonly property real cy: (scene.bandTop + scene.bandBottom) / 2
+    readonly property real unit: (Math.max(12 * scene.zoom, Math.min(width / 2 - 16 * scene.zoom, (scene.bandBottom - scene.bandTop) / 2))) / 68
+    readonly property color ink: scene.foreground
     // How far it springs up each beat.
     readonly property real hop: 20 * unit
     // The drawing's size, room for any of the shapes turned any way.
@@ -44,6 +49,7 @@ Item {
     // one before. At rest the shape has landed on side 0 from side -1.
     BeatTimeline {
         id: timeline
+        scene: roller.scene
     }
     property alias position: timeline.position
     property alias target: timeline.target
@@ -177,14 +183,14 @@ Item {
     Connections {
         target: timeline
         function onClicked(count, afresh) {
-            const i = backend.beat - 1
-            roller.flashAccent = (backend.accents >> i) & 1
-            roller.flashWeight = (backend.silentBeats >> i) & 1 ? 0 : roller.flashAccent ? 1 : 0.6
+            const i = scene.beat - 1
+            roller.flashAccent = (scene.accents >> i) & 1
+            roller.flashWeight = (scene.silentBeats >> i) & 1 ? 0 : roller.flashAccent ? 1 : 0.6
             flashAnimation.restart()
         }
     }
     Connections {
-        target: backend
+        target: scene
         function onPlayingChanged() {
             flashAnimation.stop()
             roller.flash = 0
@@ -194,13 +200,13 @@ Item {
     // Moves the timeline on every frame, never past the beat it is
     // turning towards.
     Clock {
-        running: backend.playing
+        running: scene.playing
         onAdvanced: ms => timeline.advance(ms)
     }
     NumberAnimation {
         id: flashAnimation
         target: roller; property: "flash"; from: 1; to: 0
-        duration: Math.min(beatVisualization.beatMs, 260)
+        duration: Math.min(scene.beatMs, 260)
         easing.type: Easing.OutCubic
     }
     NumberAnimation {
@@ -243,7 +249,7 @@ Item {
             delegate: Canvas {
                 required property int index
                 readonly property bool accent: index === 1
-                readonly property color ink: accent ? theme.accent : roller.ink
+                readonly property color ink: accent ? scene.accent : roller.ink
                 width: 2 * roller.extent
                 height: 2 * roller.extent
                 anchors.centerIn: parent

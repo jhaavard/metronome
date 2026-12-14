@@ -13,19 +13,24 @@
 // It follows the same steered timeline as the other moving views.
 
 import QtQuick
+import Tempo
 
 Item {
     id: tunnel
-    readonly property int beats: backend.beatsPerBar
-    readonly property int clicks: Math.max(1, backend.subdivision)
+    // Its name, as V shows it.
+    readonly property string title: qsTr("Tunnel")
+    // Everything this view knows of the app (Scene.qml).
+    required property Scene scene
+    readonly property int beats: scene.beatsPerBar
+    readonly property int clicks: Math.max(1, scene.subdivision)
     readonly property real cx: width / 2
     readonly property real cy: height / 2
     // Half the gate's width and height, just inside the window; the
     // smaller of the two; and the width of a beat's frame.
-    readonly property real gateX: Math.max(20 * win.zoom, width / 2 - 12 * win.zoom)
-    readonly property real gateY: Math.max(20 * win.zoom, height / 2 - 12 * win.zoom)
+    readonly property real gateX: Math.max(20 * scene.zoom, width / 2 - 12 * scene.zoom)
+    readonly property real gateY: Math.max(20 * scene.zoom, height / 2 - 12 * scene.zoom)
     readonly property real gate: Math.min(gateX, gateY)
-    readonly property real line: Math.max(1.4 * win.zoom, gate / 70)
+    readonly property real line: Math.max(1.4 * scene.zoom, gate / 70)
     readonly property real corner: gate * 0.1
     // How many beats ahead are in sight: about a bar.
     readonly property int ahead: Math.max(3, Math.min(6, beats))
@@ -35,6 +40,7 @@ Item {
     // The timeline, in beats (BeatTimeline.qml).
     BeatTimeline {
         id: timeline
+        scene: tunnel.scene
     }
     property alias position: timeline.position
     property alias target: timeline.target
@@ -60,7 +66,7 @@ Item {
     function scaleAt(before) { return before >= 0 ? 1 / (1 + 0.7 * before) : 1 - before * 1.3 }
 
     function update() {
-        const playing = backend.playing
+        const playing = scene.playing
         const n = beats
         // Where the timeline is, from the click that began this beat.
         const now = playing ? position - (target - 1) : 0
@@ -73,8 +79,8 @@ Item {
                 continue
             const onBeat = mod(m, clicks) === 0
             const beat = mod(first + Math.floor(m / clicks), n)
-            const accented = onBeat && ((backend.accents >> beat) & 1)
-            const silent = onBeat && ((backend.silentBeats >> beat) & 1)
+            const accented = onBeat && ((scene.accents >> beat) & 1)
+            const silent = onBeat && ((scene.silentBeats >> beat) & 1)
             const s = scaleAt(before)
             // Faint far off, bright near, fading as it flies past.
             const nearness = before >= 0 ? Math.pow(s, 1.6) : Math.max(0, 1 + before / 0.25)
@@ -92,13 +98,13 @@ Item {
         // The gate flashes as a beat lands in it.
         const landed = mod(first + Math.floor(now + 1e-6), n)
         const since = now - Math.floor(now + 1e-6)
-        const silentNow = (backend.silentBeats >> landed) & 1
-        gateFlash = playing && !silentNow ? Math.exp(-since * beatVisualization.beatMs / 200) : 0
-        gateAccent = (backend.accents >> landed) & 1
+        const silentNow = (scene.silentBeats >> landed) & 1
+        gateFlash = playing && !silentNow ? Math.exp(-since * scene.beatMs / 200) : 0
+        gateAccent = (scene.accents >> landed) & 1
     }
 
     Connections {
-        target: backend
+        target: scene
         function onPlayingChanged() {
             timeline.reset()
             tunnel.update()
@@ -106,7 +112,7 @@ Item {
         function onAccentsChanged() { tunnel.update() }
     }
     Clock {
-        running: backend.playing
+        running: scene.playing
         onAdvanced: ms => {
             timeline.advance(ms)
             tunnel.update()
@@ -129,13 +135,13 @@ Item {
             x: fromX
             y: fromY - height / 2
             width: Math.hypot(toX - fromX, toY - fromY)
-            height: 1 * win.zoom
+            height: 1 * scene.zoom
             transformOrigin: Item.Left
             rotation: Math.atan2(toY - fromY, toX - fromX) * 180 / Math.PI
             gradient: Gradient {
                 orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: win.tint(0.14) }
-                GradientStop { position: 1; color: win.tint(0) }
+                GradientStop { position: 0; color: scene.tint(0.14) }
+                GradientStop { position: 1; color: scene.tint(0) }
             }
         }
     }
@@ -160,7 +166,7 @@ Item {
                 radius: frame ? tunnel.corner * frame.scale : 0
                 color: "transparent"
                 border.width: frame ? frame.width : 0
-                border.color: frame && frame.accented ? theme.accent : theme.foreground
+                border.color: frame && frame.accented ? scene.accent : scene.foreground
                 antialiasing: true
                 // A beat's frame carries its number, top left inside.
                 Text {
@@ -170,7 +176,7 @@ Item {
                     transformOrigin: Item.TopLeft
                     scale: frame ? frame.scale : 1
                     text: frame ? frame.beat + 1 : ""
-                    color: frame && frame.accented ? theme.accent : theme.foreground
+                    color: frame && frame.accented ? scene.accent : scene.foreground
                     font.pixelSize: Math.max(1, Math.round(tunnel.gate * 0.14))
                     font.bold: true
                 }
@@ -188,7 +194,7 @@ Item {
         radius: tunnel.corner * grow
         color: "transparent"
         border.width: (0.7 + 1.1 * tunnel.gateFlash) * tunnel.line
-        border.color: tunnel.gateFlash > 0.05 && tunnel.gateAccent ? theme.accent : theme.foreground
+        border.color: tunnel.gateFlash > 0.05 && tunnel.gateAccent ? scene.accent : scene.foreground
         opacity: 0.22 + 0.6 * tunnel.gateFlash
         antialiasing: true
     }

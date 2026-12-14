@@ -26,6 +26,10 @@ target_link_libraries(tempo PRIVATE tempo_core)
 # Shaders are compiled at build time into the resources, as :/shaders/*.qsb.
 file(GLOB tempo_shaders CONFIGURE_DEPENDS src/shaders/*.frag)
 qt_add_shaders(tempo "tempo_shaders" PREFIX "/" BASE src FILES ${tempo_shaders})
+# The views, and the types they use, as :/views/*.qml and :/scene/*.qml: a
+# view added to src/views is found with no other change (views.h).
+file(GLOB tempo_views CONFIGURE_DEPENDS src/views/*.qml src/scene/*.qml)
+qt_add_resources(tempo "tempo_views" PREFIX "/" BASE src FILES ${tempo_views})
 target_compile_definitions(tempo PRIVATE TEMPO_VERSION="${PROJECT_VERSION}")
 
 # The tests load the real Main.qml, so they carry the resources too.
@@ -33,6 +37,7 @@ enable_testing()
 add_executable(tempo_tests tests/tempo_tests.cpp src/resources.qrc)
 target_link_libraries(tempo_tests PRIVATE tempo_core Qt6::Test)
 qt_add_shaders(tempo_tests "tempo_tests_shaders" PREFIX "/" BASE src FILES ${tempo_shaders})
+qt_add_resources(tempo_tests "tempo_tests_views" PREFIX "/" BASE src FILES ${tempo_views})
 add_test(NAME tempo_tests COMMAND tempo_tests)
 set_tests_properties(tempo_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 

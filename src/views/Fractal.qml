@@ -13,10 +13,15 @@
 // little faster just after each click.
 
 import QtQuick
+import Tempo
 
 Item {
     id: fractal
-    readonly property int beats: backend.beatsPerBar
+    // Its name, as V shows it.
+    readonly property string title: qsTr("Fractal")
+    // Everything this view knows of the app (Scene.qml).
+    required property Scene scene
+    readonly property int beats: scene.beatsPerBar
     readonly property int sides: Math.max(3, beats)
     // How far along each edge the next polygon's corners sit, so
     // that each is about 0.8 times the size of the one around it
@@ -40,6 +45,7 @@ Item {
     // The timeline, in beats (BeatTimeline.qml).
     BeatTimeline {
         id: timeline
+        scene: fractal.scene
         restSide: 0
     }
     property alias position: timeline.position
@@ -53,12 +59,12 @@ Item {
     Connections {
         target: timeline
         function onClicked(count, afresh) {
-            if (!((backend.silentBeats >> (backend.beat - 1)) & 1))
+            if (!((scene.silentBeats >> (scene.beat - 1)) & 1))
                 flashAnimation.restart()
         }
     }
     Connections {
-        target: backend
+        target: scene
         function onPlayingChanged() {
             timeline.reset()
             screen.requestPaint()
@@ -67,11 +73,11 @@ Item {
         function onBeatsPerBarChanged() { screen.requestPaint() }
     }
     Connections {
-        target: theme
-        function onChanged() { screen.requestPaint() }
+        target: scene
+        function onColorsChanged() { screen.requestPaint() }
     }
     Clock {
-        running: backend.playing
+        running: scene.playing
         onAdvanced: ms => {
             timeline.advance(ms)
             screen.requestPaint()
@@ -80,7 +86,7 @@ Item {
     NumberAnimation {
         id: flashAnimation
         target: fractal; property: "flash"; from: 1; to: 0
-        duration: Math.min(beatVisualization.beatMs, 380)
+        duration: Math.min(scene.beatMs, 380)
         easing.type: Easing.OutCubic
     }
 
@@ -91,11 +97,11 @@ Item {
     // the softness does not show.
     Canvas {
         id: screen
-        readonly property real resolution: Math.max(0.5, Math.min(1, 1 / win.zoom))
+        readonly property real resolution: Math.max(0.5, Math.min(1, 1 / scene.zoom))
         x: 0
-        y: beatVisualization.bandTop
+        y: scene.bandTop
         width: Math.max(1, Math.round(parent.width * resolution))
-        height: Math.max(1, Math.round((beatVisualization.bandBottom - beatVisualization.bandTop) * resolution))
+        height: Math.max(1, Math.round((scene.bandBottom - scene.bandTop) * resolution))
         scale: 1 / resolution
         transformOrigin: Item.TopLeft
         onWidthChanged: requestPaint()
@@ -104,7 +110,7 @@ Item {
             const context = getContext("2d")
             context.globalAlpha = 1
             context.clearRect(0, 0, width, height)
-            const z = win.zoom * resolution, fg = theme.foreground, accent = theme.accent
+            const z = scene.zoom * resolution, fg = scene.foreground, accent = scene.accent
             const n = fractal.beats, k = fractal.sides, m = fractal.perBeat
             const band = height
             if (band < 4)
@@ -113,7 +119,7 @@ Item {
 
             // How far through the dive to the next beat's rings,
             // eased so it moves off quickly after each click.
-            const phase = backend.playing ? Math.max(0, Math.min(1, fractal.position - (fractal.target - 1))) : 0
+            const phase = scene.playing ? Math.max(0, Math.min(1, fractal.position - (fractal.target - 1))) : 0
             const t = (0.55 * phase + 0.45 * (1 - (1 - phase) * (1 - phase))) * m
             // Ring r (counting inward, 0 the one at rest at the size
             // of the band) is shrink^(r - t) as big and turned by
@@ -162,10 +168,10 @@ Item {
                     // The beat these rings belong to: the ones just
                     // inside the rest size are the beat just played's.
                     const beat = fractal.mod(fractal.side + g, n)
-                    const accented = (backend.accents >> beat) & 1
+                    const accented = (scene.accents >> beat) & 1
                     group = {
                         index: g,
-                        silent: (backend.silentBeats >> beat) & 1,
+                        silent: (scene.silentBeats >> beat) & 1,
                         colour: accented ? accent : fg,
                         lit: g === 1 ? fractal.flash : 0,
                         width: 1

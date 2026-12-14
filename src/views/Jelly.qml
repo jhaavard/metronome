@@ -12,16 +12,21 @@
 // gravity to land on time, so at a fast tempo it hops lower.
 
 import QtQuick
+import Tempo
 
 Item {
     id: jelly
-    readonly property int beats: backend.beatsPerBar
-    readonly property real floorY: beatVisualization.floor
+    // Its name, as V shows it.
+    readonly property string title: qsTr("Jelly")
+    // Everything this view knows of the app (Scene.qml).
+    required property Scene scene
+    readonly property int beats: scene.beatsPerBar
+    readonly property real floorY: scene.bandBottom
     // Room for each beat along the floor, and the blob's size.
-    readonly property real slot: Math.min(width - 60 * win.zoom, 440 * win.zoom) / Math.max(beats, 2)
-    readonly property real radius: Math.max(5 * win.zoom, Math.min(beatVisualization.reach * 0.36, slot * 0.3))
+    readonly property real slot: Math.min(width - 60 * scene.zoom, 440 * scene.zoom) / Math.max(beats, 2)
+    readonly property real radius: Math.max(5 * scene.zoom, Math.min((Math.max(12 * scene.zoom, Math.min(width / 2 - 16 * scene.zoom, (scene.bandBottom - scene.bandTop) / 2))) * 0.36, slot * 0.3))
     // How high a hop rises at most: the band, less the blob.
-    readonly property real rise: Math.max(4 * win.zoom, floorY - beatVisualization.bandTop - 2.2 * radius)
+    readonly property real rise: Math.max(4 * scene.zoom, floorY - scene.bandTop - 2.2 * radius)
     readonly property int count: 32
     // The points: where each is now and was a step ago (the step's
     // motion is their difference), and where each sits round the
@@ -92,13 +97,13 @@ Item {
     // Throws the blob to land at x one beat from now.
     function hop(x) {
         hopped = true
-        const seconds = beatVisualization.beatMs / 1000
+        const seconds = scene.beatMs / 1000
         const c = centre()
         const restY = floorY - radius
         // As high as a steady gravity throws it in a beat: the band
         // at a slow tempo, lower when fast. Gravity is then set to
         // bring it down on time.
-        const height = Math.min(rise, 2400 * win.zoom * seconds * seconds / 8)
+        const height = Math.min(rise, 2400 * scene.zoom * seconds * seconds / 8)
         gravity = 8 * height / (seconds * seconds)
         const vx = (x - c.x) / seconds
         const vy = (restY - c.y - gravity * seconds * seconds / 2) / seconds
@@ -233,22 +238,22 @@ Item {
     }
 
     Connections {
-        target: beatVisualization
+        target: scene
         function onBeatStarted(count) {
-            const beat = (backend.beat - 1) % Math.max(1, jelly.beats)
+            const beat = (scene.beat - 1) % Math.max(1, jelly.beats)
             // It lands on this beat now; flash if it is accented.
-            jelly.accentFlash = (backend.accents >> beat) & 1
+            jelly.accentFlash = (scene.accents >> beat) & 1
             if (jelly.accentFlash && count > 1)
                 flashAnimation.restart()
             jelly.hop(jelly.placeX((beat + 1) % jelly.beats))
         }
     }
     Connections {
-        target: backend
+        target: scene
         function onPlayingChanged() { jelly.moving = true }
     }
     Clock {
-        running: backend.playing || jelly.moving
+        running: scene.playing || jelly.moving
         onAdvanced: ms => {
             jelly.step(ms / 1000)
             jelly.middleX = jelly.centre().x
@@ -258,7 +263,7 @@ Item {
     NumberAnimation {
         id: flashAnimation
         target: jelly; property: "flash"; from: 1; to: 0
-        duration: Math.min(beatVisualization.beatMs, 300)
+        duration: Math.min(scene.beatMs, 300)
         easing.type: Easing.OutCubic
     }
 
@@ -273,9 +278,9 @@ Item {
     Canvas {
         id: body
         x: Math.round(jelly.middleX - width / 2)
-        y: Math.round(jelly.floorY + 6 * win.zoom - height)
+        y: Math.round(jelly.floorY + 6 * scene.zoom - height)
         width: Math.ceil(5 * jelly.radius)
-        height: Math.ceil(jelly.rise + 4 * jelly.radius + 6 * win.zoom)
+        height: Math.ceil(jelly.rise + 4 * jelly.radius + 6 * scene.zoom)
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
         onPaint: {
@@ -288,7 +293,7 @@ Item {
                 return
             // Drawn in the view's coordinates.
             context.setTransform(1, 0, 0, 1, -x, -y)
-            const z = win.zoom, fg = theme.foreground
+            const z = scene.zoom, fg = scene.foreground
             const c = jelly.centre()
             const r = jelly.radius
             // How wide and tall it is now, for the shadow and the shine.
@@ -339,9 +344,9 @@ Item {
             context.scale(0.36 * wide, 0.22 * tall)
             // Light in any theme: the text colour is light on a dark
             // theme, and on a light one the background is.
-            const light = theme.light ? theme.background : fg
+            const light = scene.light ? scene.background : fg
             const shine = context.createRadialGradient(0, 0, 0, 0, 0, 1)
-            shine.addColorStop(0, Qt.rgba(light.r, light.g, light.b, theme.light ? 0.9 : 0.5))
+            shine.addColorStop(0, Qt.rgba(light.r, light.g, light.b, scene.light ? 0.9 : 0.5))
             shine.addColorStop(1, Qt.rgba(light.r, light.g, light.b, 0))
             context.fillStyle = shine
             context.globalAlpha = 1
@@ -351,7 +356,7 @@ Item {
             context.restore()
             if (jelly.flash > 0.02 && jelly.accentFlash) {
                 context.globalAlpha = jelly.flash
-                context.strokeStyle = theme.accent
+                context.strokeStyle = scene.accent
                 context.lineWidth = 2 * z
                 context.stroke()
             }

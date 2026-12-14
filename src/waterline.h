@@ -48,8 +48,6 @@ public:
     // How far below level the surface is at x (above it, negative).
     Q_INVOKABLE qreal levelAt(qreal x) const;
 
-    // Makes the type known to QML as Tempo's WaterLine.
-    static void registerType();
 
 signals:
     void colorChanged();

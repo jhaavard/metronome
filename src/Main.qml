@@ -56,7 +56,7 @@ ApplicationWindow {
         function onPlayingChanged() { win.wake() }
         function onConfigRevisionChanged() { win.wake() }
         function onVolumeChanged() { win.wake() }
-        function onVisualizationChanged() { win.wake() }
+        function onViewChanged() { win.wake() }
         function onGlassChanged() { win.wake() }
     }
 
@@ -179,9 +179,6 @@ ApplicationWindow {
     Timer { id: toastTimer; interval: 1400 }
     Connections {
         target: backend
-        function onVisualizationChanged() {
-            win.notify([qsTr("Tunnel"), qsTr("Drops"), qsTr("Trace"), qsTr("Polygon"), qsTr("Jelly"), qsTr("Fractal")][backend.visualization])
-        }
         function onRampEndChanged() {
             win.notify(qsTr("At the end: %1").arg([qsTr("hold"), qsTr("loop"), qsTr("stop")][backend.rampEnd]))
         }
@@ -235,7 +232,7 @@ ApplicationWindow {
     Shortcut { sequence: "Shift+M"; onActivated: backend.cycleGap() }
     Shortcut { sequence: "G"; onActivated: backend.toggleGlass() }
     Shortcut { sequence: "D"; onActivated: backend.cycleSubdivision() }
-    Shortcut { sequence: "V"; onActivated: backend.cycleVisualization() }
+    Shortcut { sequence: "V"; onActivated: backend.cycleView() }
     Shortcut { sequence: "-"; onActivated: backend.nudgeVolume(-5) }
     Shortcut { sequences: ["=", "+"]; onActivated: backend.nudgeVolume(5) }
     Shortcut { sequence: "Up"; onActivated: backend.nudgeStartBpm(1) }
@@ -507,7 +504,7 @@ ApplicationWindow {
         }
 
         // The scene: the beats drawn across the whole window, behind
-        // everything else.
+        // everything else, by the view chosen (src/views, views.h).
         Item {
             id: beatVisualization
             objectName: "beatView"
@@ -516,34 +513,40 @@ ApplicationWindow {
             opacity: backend.playing && backend.silentBar ? 0.35 : 1
             Behavior on opacity { NumberAnimation { duration: 120 } }
 
-            // How long the beat that just began lasts.
-            readonly property int beatMs: Math.max(1, Math.round(60000 / backend.bpm))
-            // Every scene keeps to a band across the window, between the
-            // tempo and the row of beats. A scene centres in the band,
-            // reaches as far from its centre as the band is high, and the
-            // floor, for scenes that need one, is the bottom of the band.
-            readonly property real bandTop: column.y + bpmLabel.y + bpmLabel.height + 12 * win.zoom
-            readonly property real bandBottom: column.y + beatRowHolder.y - 6 * win.zoom
-            readonly property real focusX: width / 2
-            readonly property real focusY: (bandTop + bandBottom) / 2
-            readonly property real reach: Math.max(12 * win.zoom, Math.min(width / 2 - 16 * win.zoom, (bandBottom - bandTop) / 2))
-            readonly property real floor: bandBottom
-            // Beats since Start, so a view can tell one from the next
-            // even when a bar has only one.
-            property int count: 0
-            signal beatStarted(int count)
-            Connections {
-                target: backend
-                function onPlayingChanged() { beatVisualization.count = 0 }
-                function onPulseChanged() { beatVisualization.beatStarted(++beatVisualization.count) }
+            // What a view is given. Every view keeps to a band across the
+            // window, between the tempo and the row of beats.
+            Scene {
+                id: scene
+                bandTop: column.y + bpmLabel.y + bpmLabel.height + 12 * win.zoom
+                bandBottom: column.y + beatRowHolder.y - 6 * win.zoom
+                zoom: win.zoom
             }
 
             // Faded well back, so the tempo, the row of beats and the
             // controls stand clearly in front of it.
             Loader {
+                id: view
+                objectName: "viewLoader"
                 anchors.fill: parent
                 opacity: 0.32
-                sourceComponent: [tunnelView, dropsView, traceView, polygonView, jellyView, fractalView][backend.visualization]
+                // Says the view's name once it has loaded, when V chose it.
+                property bool announce: false
+                function load() {
+                    setSource("qrc:/views/" + backend.view + ".qml", { scene: scene })
+                }
+                onLoaded: {
+                    if (announce)
+                        win.notify(item.title)
+                    announce = false
+                }
+                Component.onCompleted: load()
+                Connections {
+                    target: backend
+                    function onViewChanged() {
+                        view.announce = true
+                        view.load()
+                    }
+                }
             }
         }
 
@@ -916,36 +919,6 @@ ApplicationWindow {
     // The ways of drawing the beats. Each is a scene filling the window,
     // behind the tempo and the controls.
 
-    // The ways of drawing the beats, each in its own file in src/views.
-    Component {
-        id: polygonView
-        PolygonView {}
-    }
-
-    Component {
-        id: dropsView
-        DropsView {}
-    }
-
-    Component {
-        id: traceView
-        TraceView {}
-    }
-
-    Component {
-        id: jellyView
-        JellyView {}
-    }
-
-    Component {
-        id: fractalView
-        FractalView {}
-    }
-
-    Component {
-        id: tunnelView
-        TunnelView {}
-    }
 
     // Panels: Presets and Help cover the window, each a quiet title over its
     // content with one line of notes at the foot.

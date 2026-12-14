@@ -14,7 +14,7 @@
 #include "backend.h"
 #include "theme.h"
 #include "translator.h"
-#include "waterline.h"
+#include "views.h"
 
 int main(int argc, char *argv[]) {
     // Needed so a glass (translucent) window can show the desktop behind it.
@@ -42,7 +42,7 @@ int main(int argc, char *argv[]) {
     Theme theme;
     Backend backend;
 
-    WaterLine::registerType();
+    Views::registerTypes();
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);

@@ -1,14 +1,6 @@
 <RCC>
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
-        <file alias="BeatTimeline.qml">views/BeatTimeline.qml</file>
-        <file alias="Clock.qml">views/Clock.qml</file>
-        <file alias="TunnelView.qml">views/TunnelView.qml</file>
-        <file alias="DropsView.qml">views/DropsView.qml</file>
-        <file alias="TraceView.qml">views/TraceView.qml</file>
-        <file alias="PolygonView.qml">views/PolygonView.qml</file>
-        <file alias="JellyView.qml">views/JellyView.qml</file>
-        <file alias="FractalView.qml">views/FractalView.qml</file>
         <file alias="tempo.svg">../share/tempo.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/nb.json">i18n/nb.json</file>

@@ -136,7 +136,8 @@ class Backend : public QObject {
     Q_PROPERTY(int pulse READ pulse NOTIFY pulseChanged)
     Q_PROPERTY(QString rampModeName READ rampModeName NOTIFY rampModeChanged)
     Q_PROPERTY(bool glass READ glass NOTIFY glassChanged)
-    Q_PROPERTY(int visualization READ visualization NOTIFY visualizationChanged)
+    Q_PROPERTY(QString view READ view NOTIFY viewChanged)
+    Q_PROPERTY(QStringList views READ views CONSTANT)
     Q_PROPERTY(bool audioFailed READ audioFailed NOTIFY audioFailedChanged)
     Q_PROPERTY(int visualOffset READ visualOffset NOTIFY visualOffsetChanged)
     Q_PROPERTY(int rampEnd READ rampEnd NOTIFY rampEndChanged)
@@ -183,11 +184,10 @@ public:
     int pulse() const { return m_pulse; }
     QString rampModeName() const;
     bool glass() const { return m_glass; }
-    // How the beats are drawn, each a scene across the window. Kept in the
-    // settings by name (visualizationNames), so the order can change.
-    enum Visualization { Tunnel = 0, Drops = 1, Trace = 2, Polygon = 3, Jelly = 4, Fractal = 5 };
-    Q_ENUM(Visualization)
-    int visualization() const { return m_visualization; }
+    // How the beats are drawn: the name of a view in src/views (views.h),
+    // kept in the settings by name.
+    QString view() const { return m_view; }
+    QStringList views() const;
     bool audioFailed() const { return m_audioFailed; }
     int rampEnd() const { return m_config.rampEnd; }
     // Milliseconds the beats on screen are moved against the clicks: positive later.
@@ -221,7 +221,7 @@ public:
     Q_INVOKABLE void cycleRampEnd();
     Q_INVOKABLE void toggleRampByTime();
     Q_INVOKABLE void toggleGlass();
-    Q_INVOKABLE void cycleVisualization();
+    Q_INVOKABLE void cycleView();
     Q_INVOKABLE void nudgeStartBpm(int delta);
     Q_INVOKABLE void nudgeEndBpm(int delta);
     Q_INVOKABLE void nudgeBeatsPerBar(int delta);
@@ -272,7 +272,7 @@ signals:
     void rampProgressChanged();
     void pulseChanged();
     void glassChanged();
-    void visualizationChanged();
+    void viewChanged();
     void presetsChanged();
     void rampEndChanged();
     // The ramp has reached its end tempo.
@@ -318,7 +318,7 @@ private:
     bool m_goalReached = false;
     bool m_stopAtEnd = false;
     bool m_glass = true;
-    int m_visualization = Tunnel;
+    QString m_view;
     int m_presetRevision = 0;
     int m_configRevision = 0;
     std::array<QVariantMap, 9> m_presets;

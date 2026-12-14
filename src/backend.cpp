@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "views.h"
 
 #include <QMediaDevices>
 #include <QSettings>
@@ -342,21 +343,19 @@ const QStringList &configKeys() {
 
 } // namespace
 
-// The ways of drawing the beats, in the order V goes through them.
-static const QStringList &visualizationNames() {
-    static const QStringList names{"Tunnel", "Drops", "Trace", "Polygon", "Jelly", "Fractal"};
-    return names;
-}
-
 // The view kept in the settings: by name, or by its number before views were
-// kept by name; one that has gone falls back to the first.
-static int visualizationFromSettings(const QVariantMap &current) {
-    if (current.contains(QStringLiteral("view")))
-        return std::max<int>(0, visualizationNames().indexOf(current.value(QStringLiteral("view")).toString()));
+// kept by name; one that has gone falls back to the usual one.
+static QString viewFromSettings(const QVariantMap &current) {
     static const QStringList numbered{"Balls", "Pendulum", "Ring", "Pulse", "Polygon", "Baton", "Drops",
                                       "Trace", "Bloom", "Liquid", "Tesseract", "Lissajous", "Tunnel"};
-    const QString name = numbered.value(current.value(QStringLiteral("visualization"), -1).toInt());
-    return std::max<int>(0, visualizationNames().indexOf(name));
+    const QString name = current.contains(QStringLiteral("view"))
+                             ? current.value(QStringLiteral("view")).toString()
+                             : numbered.value(current.value(QStringLiteral("visualization"), -1).toInt());
+    return Views::names().contains(name) ? name : Views::fallback();
+}
+
+QStringList Backend::views() const {
+    return Views::names();
 }
 
 Backend::Backend(const QString &settingsFile, QObject *parent) : QObject(parent), m_settingsFile(settingsFile) {
@@ -384,7 +383,7 @@ Backend::Backend(const QString &settingsFile, QObject *parent) : QObject(parent)
     m_glass = current.value(QStringLiteral("glass"), m_glass).toBool();
     m_volume = std::clamp(current.value(QStringLiteral("volume"), m_volume).toInt(), 0, 100);
     m_muted = current.value(QStringLiteral("muted"), false).toBool();
-    m_visualization = visualizationFromSettings(current);
+    m_view = viewFromSettings(current);
     m_visualOffset = std::clamp(current.value(QStringLiteral("visualOffset"), 0).toInt(), -200, 200);
     stored.reset();
 
@@ -476,7 +475,7 @@ void Backend::saveSettings() {
     stored->setValue(QStringLiteral("volume"), m_volume);
     stored->setValue(QStringLiteral("muted"), m_muted);
     stored->remove(QStringLiteral("sound"));
-    stored->setValue(QStringLiteral("view"), visualizationNames().value(m_visualization));
+    stored->setValue(QStringLiteral("view"), m_view);
     stored->remove(QStringLiteral("visualization"));
     stored->setValue(QStringLiteral("visualOffset"), m_visualOffset);
     stored->endGroup();
@@ -762,9 +761,12 @@ void Backend::toggleGlass() {
     m_saveTimer.start();
 }
 
-void Backend::cycleVisualization() {
-    m_visualization = (m_visualization + 1) % visualizationNames().size();
-    emit visualizationChanged();
+void Backend::cycleView() {
+    const QStringList all = Views::names();
+    if (all.isEmpty())
+        return;
+    m_view = all.value((all.indexOf(m_view) + 1) % all.size());
+    emit viewChanged();
     m_saveTimer.start();
 }
 

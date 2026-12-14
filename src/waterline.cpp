@@ -11,10 +11,6 @@ WaterLine::WaterLine(QQuickItem *parent) : QQuickItem(parent) {
     setFlag(ItemHasContents, true);
 }
 
-void WaterLine::registerType() {
-    qmlRegisterType<WaterLine>("Tempo", 1, 0, "WaterLine");
-}
-
 void WaterLine::setColor(const QColor &color) {
     if (color == m_color)
         return;

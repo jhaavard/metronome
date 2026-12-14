@@ -23,20 +23,25 @@ import Tempo
 
 Item {
     id: drops
-    readonly property int beats: backend.beatsPerBar
-    readonly property int clicks: Math.max(1, backend.subdivision)
+    // Its name, as V shows it.
+    readonly property string title: qsTr("Drops")
+    // Everything this view knows of the app (Scene.qml).
+    required property Scene scene
+    readonly property int beats: scene.beatsPerBar
+    readonly property int clicks: Math.max(1, scene.subdivision)
     // The balls fall from the top of the window, past the tempo,
     // into water a little below the middle of the band, and sink
     // from there to the bottom of the window, behind the controls.
     readonly property real sky: 0
-    readonly property real surface: beatVisualization.bandTop + (beatVisualization.floor - beatVisualization.bandTop) * 0.58
-    readonly property real depth: Math.max(8 * win.zoom, height - surface)
+    readonly property real surface: scene.bandTop + (scene.bandBottom - scene.bandTop) * 0.58
+    readonly property real depth: Math.max(8 * scene.zoom, height - surface)
     // Room for each beat across the water.
-    readonly property real slot: Math.min(width - 60 * win.zoom, 440 * win.zoom) / Math.max(beats, 2)
+    readonly property real slot: Math.min(width - 60 * scene.zoom, 440 * scene.zoom) / Math.max(beats, 2)
 
     // The timeline, in beats (BeatTimeline.qml).
     BeatTimeline {
         id: timeline
+        scene: drops.scene
     }
     property alias position: timeline.position
     property alias target: timeline.target
@@ -52,7 +57,7 @@ Item {
     property var spray: []
     property var bubbles: []
     // How strongly things fall, in pixels a second each second.
-    readonly property real gravity: 2000 * win.zoom
+    readonly property real gravity: 2000 * scene.zoom
 
     onBeatsChanged: side = -1   // The next landing is beat 1.
 
@@ -82,12 +87,12 @@ Item {
             id: id, beat: beat, onBeat: onBeat,
             x: placeX(beat + click / clicks) + (chance(id, 1) - 0.5) * slot / (3 * clicks),
             grow: 0.88 + 0.24 * chance(id, 2),
-            accented: onBeat && ((backend.accents >> beat) & 1),
-            silent: onBeat && ((backend.silentBeats >> beat) & 1)
+            accented: onBeat && ((scene.accents >> beat) & 1),
+            silent: onBeat && ((scene.silentBeats >> beat) & 1)
         }
     }
     function ballSize(l) {
-        return (l.onBeat ? (l.accented ? 8 : 6.5) : 4) * l.grow * win.zoom
+        return (l.onBeat ? (l.accented ? 8 : 6.5) : 4) * l.grow * scene.zoom
     }
     // How far below the surface a ball is, some seconds after it went
     // in: it goes in fast, the water slows it within a moment, and it
@@ -113,7 +118,7 @@ Item {
     function land(m) {
         const l = landing(m)
         const power = l.silent ? 0.2 : !l.onBeat ? 0.45 : l.accented ? 1.4 : 1
-        const z = win.zoom
+        const z = scene.zoom
         water.push(l.x, power)
         const sink = (24 + 30 * Math.sqrt(power)) * z
         sinking.push({ x: l.x, at: clock, size: ballSize(l), accented: l.accented, silent: l.silent,
@@ -162,7 +167,7 @@ Item {
         }
     }
     Connections {
-        target: backend
+        target: scene
         function onPlayingChanged() {
             water.stir()
             timeline.reset()
@@ -171,10 +176,10 @@ Item {
     // Moves the timeline on, landing every drop it passes; keeps the
     // water and the sinking balls moving after Stop until they settle.
     Clock {
-        running: backend.playing || water.stirring || drops.clock - drops.lastLanding < 2 + drops.depth / (30 * win.zoom)
+        running: scene.playing || water.stirring || drops.clock - drops.lastLanding < 2 + drops.depth / (30 * scene.zoom)
         onAdvanced: ms => {
             drops.clock += ms / 1000
-            if (backend.playing) {
+            if (scene.playing) {
                 const before = drops.position
                 const after = Math.min(drops.target, before + drops.rate * ms)
                 const start = drops.target - 1
@@ -189,7 +194,7 @@ Item {
             for (const ball of drops.sinking) {
                 if (!ball.pinched && drops.clock - ball.at > 0.06 + ball.jetTime / 2) {
                     ball.pinched = true
-                    const sideways = (Math.random() - 0.5) * 16 * win.zoom
+                    const sideways = (Math.random() - 0.5) * 16 * scene.zoom
                     drops.throwDrop(ball.x, ball.jet, Math.sqrt(2 * drops.gravity * 0.3 * ball.jet),
                                     sideways, ball.jetWidth * 1.1)
                     if (ball.twin)
@@ -213,21 +218,21 @@ Item {
         width: parent.width
         height: drops.depth
         gradient: Gradient {
-            GradientStop { position: 0; color: win.tint(0.08) }
-            GradientStop { position: 1; color: win.tint(0) }
+            GradientStop { position: 0; color: scene.tint(0.08) }
+            GradientStop { position: 1; color: scene.tint(0) }
         }
     }
     // The water's surface, as it moves: simulated and drawn in C++
     // (waterline.cpp), as it changes on every frame.
     WaterLine {
         id: water
-        readonly property real above: 16 * win.zoom
+        readonly property real above: 16 * scene.zoom
         y: drops.surface - above
         width: parent.width
         height: 2 * above
-        zoom: win.zoom
-        thickness: 1.6 * win.zoom
-        color: theme.foreground
+        zoom: scene.zoom
+        thickness: 1.6 * scene.zoom
+        color: scene.foreground
     }
     // The balls in the air: every landing due within the next beat,
     // each appearing a beat ahead and falling faster as it nears.
@@ -239,15 +244,15 @@ Item {
             // How far down (0 to 1): a beat to fall, from rest.
             readonly property real fall: Math.max(0, Math.min(1, 1 - ((drops.target - 1) + m / drops.clicks - drops.position)))
             readonly property real size: drops.ballSize(landing)
-            visible: backend.playing
+            visible: scene.playing
             width: size
             height: size
             radius: width / 2
             x: landing.x - width / 2
             y: drops.sky + (drops.surface - drops.sky) * fall * fall - height / 2
-            color: landing.silent ? "transparent" : landing.accented ? theme.accent : theme.foreground
-            border.width: landing.silent ? 1.2 * win.zoom : 0
-            border.color: theme.foreground
+            color: landing.silent ? "transparent" : landing.accented ? scene.accent : scene.foreground
+            border.width: landing.silent ? 1.2 * scene.zoom : 0
+            border.color: scene.foreground
             opacity: Math.min(1, fall / 0.15) * (landing.onBeat ? 0.95 : 0.6)
         }
     }
@@ -267,7 +272,7 @@ Item {
             radius: width / 2
             x: (ball ? ball.x : 0) - width / 2
             y: base - rise - width / 2
-            color: theme.foreground
+            color: scene.foreground
             opacity: 0.65
         }
     }
@@ -284,7 +289,7 @@ Item {
             radius: width / 2
             x: at[0] - width / 2
             y: drops.surface + at[1] - height / 2
-            color: theme.foreground
+            color: scene.foreground
             opacity: 0.75
         }
     }
@@ -306,9 +311,9 @@ Item {
             radius: width / 2
             x: (ball ? ball.x : 0) - width / 2
             y: drops.surface - width / 2
-            color: theme.background
-            border.width: 0.8 * win.zoom
-            border.color: theme.foreground
+            color: scene.background
+            border.width: 0.8 * scene.zoom
+            border.color: scene.foreground
             opacity: 0.6 * remains
         }
     }
@@ -328,9 +333,9 @@ Item {
             radius: width / 2
             x: (ball ? ball.x + ball.drift * down : 0) - width / 2
             y: drops.surface + (drops.depth - width) * down - height / 2
-            color: !ball || ball.silent ? "transparent" : ball.accented ? theme.accent : theme.foreground
-            border.width: ball && ball.silent ? 1.2 * win.zoom : 0
-            border.color: theme.foreground
+            color: !ball || ball.silent ? "transparent" : ball.accented ? scene.accent : scene.foreground
+            border.width: ball && ball.silent ? 1.2 * scene.zoom : 0
+            border.color: scene.foreground
             // Dimmed by the water as it goes in, and more the deeper it goes.
             opacity: (ball && ball.onBeat ? 0.8 : 0.5) * (1 - 0.4 * Math.min(1, age / 0.15))
                      * (1 - 0.6 * down) * Math.min(1, (1 - down) / 0.15)
@@ -348,11 +353,11 @@ Item {
             width: bubble ? bubble.size : 0
             height: width
             radius: width / 2
-            x: (bubble ? bubble.x + 1.2 * win.zoom * Math.sin(bubble.wobble + age * 30) : 0) - width / 2
+            x: (bubble ? bubble.x + 1.2 * scene.zoom * Math.sin(bubble.wobble + age * 30) : 0) - width / 2
             y: drops.surface + below - height / 2
             color: "transparent"
-            border.width: 0.8 * win.zoom
-            border.color: theme.foreground
+            border.width: 0.8 * scene.zoom
+            border.color: scene.foreground
             opacity: 0.5 * Math.min(1, age / 0.1)
         }
     }

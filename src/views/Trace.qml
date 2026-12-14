@@ -12,17 +12,22 @@
 // Drops.
 
 import QtQuick
+import Tempo
 
 Item {
     id: trace
-    readonly property int beats: backend.beatsPerBar
-    readonly property int clicks: Math.max(1, backend.subdivision)
+    // Its name, as V shows it.
+    readonly property string title: qsTr("Trace")
+    // Everything this view knows of the app (Scene.qml).
+    required property Scene scene
+    readonly property int beats: scene.beatsPerBar
+    readonly property int clicks: Math.max(1, scene.subdivision)
     readonly property real start: (width - span) / 2
-    readonly property real span: width - 48 * win.zoom
+    readonly property real span: width - 48 * scene.zoom
     // An accented spike reaches the top of the band, the dip after
     // a spike the bottom.
-    readonly property real amp: Math.max(0.2, (beatVisualization.bandBottom - beatVisualization.bandTop) / 52)
-    readonly property real level: beatVisualization.bandTop + 40 * amp
+    readonly property real amp: Math.max(0.2, (scene.bandBottom - scene.bandTop) / 52)
+    readonly property real level: scene.bandTop + 40 * amp
     onLevelChanged: rebuild()
     onAmpChanged: rebuild()
     onSpanChanged: rebuild()
@@ -33,6 +38,7 @@ Item {
     // The timeline, in beats (BeatTimeline.qml).
     BeatTimeline {
         id: timeline
+        scene: trace.scene
     }
     property alias position: timeline.position
     property alias target: timeline.target
@@ -48,14 +54,14 @@ Item {
     property real stopCursor: 0
     property real swept: 1
     property real settled: 1
-    readonly property bool flatlining: !backend.playing && settled < 1
+    readonly property bool flatlining: !scene.playing && settled < 1
     // The cursor, a share of the way across.
     function cursorNow() {
-        return backend.playing ? (along + lead) / beats : mod(stopCursor + swept, 1)
+        return scene.playing ? (along + lead) / beats : mod(stopCursor + swept, 1)
     }
     // Whether a share of the way across has been swept flat.
     function isFlat(at) {
-        if (backend.playing)
+        if (scene.playing)
             return false
         if (swept >= 1)
             return true
@@ -70,7 +76,7 @@ Item {
     onWidthChanged: rebuild()
     Component.onCompleted: rebuild()
     Connections {
-        target: win
+        target: scene
         function onZoomChanged() { trace.rebuild() }
     }
 
@@ -91,8 +97,8 @@ Item {
         for (let j = -1; j <= beats; ++j) {
             const beat = mod(j, beats)
             const t = along - j
-            if (t > -0.2 && t < 0.6 && !((backend.silentBeats >> beat) & 1))
-                y += ((backend.accents >> beat) & 1 ? 40 : 30) * z * heartbeat(t)
+            if (t > -0.2 && t < 0.6 && !((scene.silentBeats >> beat) & 1))
+                y += ((scene.accents >> beat) & 1 ? 40 : 30) * z * heartbeat(t)
             for (let k = 1; k < clicks; ++k) {
                 const u = t - k / clicks
                 if (u > -0.08 && u < 0.08)
@@ -103,8 +109,10 @@ Item {
     }
     function xAt(along) { return start + (along + lead) / beats * span }
     function rebuild() {
+        if (!scene)   // Not yet, while it is made.
+            return
         const points = []
-        const step = 1.2 * win.zoom
+        const step = 1.2 * scene.zoom
         for (let x = 0; x <= span; x += step) {
             const along = x / span * beats - lead
             points.push({ x: start + x, y: level - rise(along) })
@@ -118,17 +126,17 @@ Item {
     Connections {
         target: timeline
         function onClicked(count, afresh) {
-            const i = backend.beat - 1
-            if ((backend.silentBeats >> i) & 1)
+            const i = scene.beat - 1
+            if ((scene.silentBeats >> i) & 1)
                 return
-            trace.flashAccent = (backend.accents >> i) & 1
+            trace.flashAccent = (scene.accents >> i) & 1
             flashAnimation.restart()
         }
     }
     Connections {
-        target: backend
+        target: scene
         function onPlayingChanged() {
-            if (!backend.playing) {
+            if (!scene.playing) {
                 // Flatline from where the cursor is now.
                 trace.stopCursor = trace.target > 0 ? trace.mod((trace.along + trace.lead) / trace.beats, 1) : 0
                 trace.swept = trace.target > 0 ? 0 : 1
@@ -139,17 +147,17 @@ Item {
         function onAccentsChanged() { trace.rebuild() }
     }
     Connections {
-        target: theme
-        function onChanged() { screen.requestPaint() }
+        target: scene
+        function onColorsChanged() { screen.requestPaint() }
     }
     Clock {
-        running: backend.playing || trace.flatlining
+        running: scene.playing || trace.flatlining
         onAdvanced: ms => {
-            if (backend.playing) {
+            if (scene.playing) {
                 timeline.advance(ms)
             } else if (trace.swept < 1) {
                 // Sweeping on at the tempo it stopped at.
-                trace.swept = Math.min(1, trace.swept + ms / (trace.beats * beatVisualization.beatMs))
+                trace.swept = Math.min(1, trace.swept + ms / (trace.beats * scene.beatMs))
             } else {
                 trace.settled = Math.min(1, trace.settled + ms / 700)
             }
@@ -158,7 +166,7 @@ Item {
     NumberAnimation {
         id: flashAnimation
         target: trace; property: "flash"; from: 1; to: 0
-        duration: Math.min(450, beatVisualization.beatMs * 0.8)
+        duration: Math.min(450, scene.beatMs * 0.8)
         easing.type: Easing.OutCubic
     }
 
@@ -168,10 +176,10 @@ Item {
     // the cursor moves.
     Item {
         id: screen
-        readonly property real margin: 6 * win.zoom
-        y: beatVisualization.bandTop - margin
+        readonly property real margin: 6 * scene.zoom
+        y: scene.bandTop - margin
         width: parent.width
-        height: Math.max(1, beatVisualization.bandBottom - beatVisualization.bandTop + 2 * margin)
+        height: Math.max(1, scene.bandBottom - scene.bandTop + 2 * margin)
         function requestPaint() {
             lineArt.requestPaint()
             flatArt.requestPaint()
@@ -183,10 +191,10 @@ Item {
                 context.lineTo(points[i].x, points[i].y - y)
             context.lineJoin = "round"
             context.lineCap = "round"
-            context.lineWidth = 5 * win.zoom
+            context.lineWidth = 5 * scene.zoom
             context.strokeStyle = Qt.rgba(colour.r, colour.g, colour.b, 0.16)
             context.stroke()
-            context.lineWidth = 1.7 * win.zoom
+            context.lineWidth = 1.7 * scene.zoom
             context.strokeStyle = colour
             context.stroke()
         }
@@ -202,15 +210,15 @@ Item {
                 const points = trace.line
                 if (points.length < 2)
                     return
-                screen.stroke(context, points, 0, points.length - 1, theme.foreground)
+                screen.stroke(context, points, 0, points.length - 1, scene.foreground)
                 // Accented beats' spikes again, in the accent colour.
                 const perBeat = (points.length - 1) / trace.beats
                 for (let j = 0; j < trace.beats; ++j) {
-                    if (!((backend.accents >> j) & 1) || ((backend.silentBeats >> j) & 1))
+                    if (!((scene.accents >> j) & 1) || ((scene.silentBeats >> j) & 1))
                         continue
                     const centre = (j + trace.lead) * perBeat
                     screen.stroke(context, points, Math.max(0, Math.floor(centre - 0.09 * perBeat)),
-                                  Math.min(points.length - 1, Math.ceil(centre + 0.11 * perBeat)), theme.accent)
+                                  Math.min(points.length - 1, Math.ceil(centre + 0.11 * perBeat)), scene.accent)
                 }
             }
         }
@@ -225,7 +233,7 @@ Item {
                 context.clearRect(0, 0, width, height)
                 const level = trace.level
                 screen.stroke(context, [{ x: trace.start, y: level }, { x: trace.start + trace.span, y: level }],
-                              0, 1, theme.foreground)
+                              0, 1, scene.foreground)
             }
         }
         ShaderEffect {
@@ -235,8 +243,8 @@ Item {
             property real start: trace.start / Math.max(1, width)
             property real span: trace.span / Math.max(1, width)
             property real cursor: trace.cursorNow()
-            property real gap: 9 * win.zoom / Math.max(1, trace.span)
-            property real playing: backend.playing ? 1 : 0
+            property real gap: 9 * scene.zoom / Math.max(1, trace.span)
+            property real playing: scene.playing ? 1 : 0
             property real settle: trace.swept < 1 ? 0 : trace.settled
             property real stopCursor: trace.stopCursor
             property real swept: trace.swept
@@ -247,23 +255,23 @@ Item {
     // The dot on the line at the cursor, with a halo that swells on a click.
     Rectangle {
         id: halo
-        visible: backend.playing
-        width: (8 + 18 * trace.flash) * win.zoom
+        visible: scene.playing
+        width: (8 + 18 * trace.flash) * scene.zoom
         height: width
         radius: width / 2
         x: dot.x + dot.width / 2 - width / 2
         y: dot.y + dot.height / 2 - height / 2
-        color: trace.flashAccent ? theme.accent : theme.foreground
+        color: trace.flashAccent ? scene.accent : scene.foreground
         opacity: 0.35 * trace.flash
     }
     Rectangle {
         id: dot
-        visible: backend.playing || trace.swept < 1
-        width: 6 * win.zoom
+        visible: scene.playing || trace.swept < 1
+        width: 6 * scene.zoom
         height: width
         radius: width / 2
-        x: (backend.playing ? trace.xAt(trace.along) : trace.start + trace.mod(trace.stopCursor + trace.swept, 1) * trace.span) - width / 2
-        y: (backend.playing ? trace.level - trace.rise(trace.along) : trace.level) - height / 2
-        color: theme.foreground
+        x: (scene.playing ? trace.xAt(trace.along) : trace.start + trace.mod(trace.stopCursor + trace.swept, 1) * trace.span) - width / 2
+        y: (scene.playing ? trace.level - trace.rise(trace.along) : trace.level) - height / 2
+        color: scene.foreground
     }
 }

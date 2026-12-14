@@ -1,4 +1,5 @@
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -18,6 +19,7 @@
 #include "backend.h"
 #include "theme.h"
 #include "translator.h"
+#include "views.h"
 #include "waterline.h"
 
 namespace {
@@ -75,7 +77,9 @@ QStringList placeholders(const QString &text) {
 // single quotes count. A text that isn't a literal can't be in a catalog.
 QMap<QString, bool> translatables(const QString &folder, QStringList *problems) {
     QMap<QString, bool> found;
-    for (const QFileInfo &info : QDir(folder).entryInfoList({"*.qml", "*.js", "*.cpp", "*.h"}, QDir::Files)) {
+    for (QDirIterator files(folder, {"*.qml", "*.js", "*.cpp", "*.h"}, QDir::Files, QDirIterator::Subdirectories);
+         files.hasNext();) {
+        const QFileInfo info(files.next());
         QFile file(info.filePath());
         if (!file.open(QIODevice::ReadOnly))
             continue;
@@ -178,7 +182,7 @@ class TempoTests : public QObject {
 private slots:
     void initTestCase() {
         QQuickStyle::setStyle("Material");
-        WaterLine::registerType();
+        Views::registerTypes();
     }
 
     void clampsBpm() {
@@ -367,22 +371,47 @@ private slots:
         QVERIFY(highest() < 0.05);
     }
 
+    // The views are the files in src/views, found as the app starts and
+    // gone through in alphabetical order; the Tunnel is the usual one.
+    void viewsAreFoundFromTheirFiles() {
+        const QStringList views = Views::names();
+        QVERIFY(views.size() >= 2);
+        QVERIFY(views.contains("Tunnel"));
+        QCOMPARE(Views::fallback(), QString("Tunnel"));
+        QStringList sorted = views;
+        std::sort(sorted.begin(), sorted.end(), [](const QString &a, const QString &b) {
+            return a.compare(b, Qt::CaseInsensitive) < 0;
+        });
+        QCOMPARE(views, sorted);
+        for (const QString &name : views)
+            QVERIFY(QFile::exists(":/views/" + name + ".qml"));
+    }
+
     // The view was once kept by its number, in a list that has since
     // changed: a view still here is found by name, one gone falls back to
-    // the first.
+    // the usual one, and so does a name that is no longer a view.
     void anOldViewNumberCarriesOver() {
-        for (const auto &[number, view] : {std::pair{12, Backend::Tunnel}, std::pair{6, Backend::Drops},
-                                           std::pair{0, Backend::Tunnel}, std::pair{3, Backend::Tunnel},
-                                           std::pair{5, Backend::Tunnel}, std::pair{8, Backend::Tunnel}}) {
+        for (const auto &[number, view] : {std::pair{12, "Tunnel"}, std::pair{6, "Drops"}, std::pair{0, "Tunnel"},
+                                           std::pair{3, "Tunnel"}, std::pair{5, "Tunnel"}, std::pair{8, "Tunnel"}}) {
             QFile::remove(settingsFile());
             {
                 QSettings stored(settingsFile(), QSettings::IniFormat);
                 stored.setValue("current/visualization", number);
             }
             Backend backend(settingsFile());
-            QCOMPARE(backend.visualization(), int(view));
-            backend.cycleVisualization();
-            backend.cycleVisualization();
+            QCOMPARE(backend.view(), QString(view));
+            backend.cycleView();
+            backend.cycleView();
+        }
+        QFile::remove(settingsFile());
+        {
+            QSettings stored(settingsFile(), QSettings::IniFormat);
+            stored.setValue("current/view", "Baton");
+        }
+        QCOMPARE(Backend(settingsFile()).view(), QString("Tunnel"));
+        {
+            Backend backend(settingsFile());
+            backend.cycleView();
         }
         // Now kept by name.
         QSettings stored(settingsFile(), QSettings::IniFormat);
@@ -411,8 +440,8 @@ private slots:
             QCOMPARE(backend.subdivision(), 2);
             backend.nudgeVolume(50);
             QCOMPARE(backend.volume(), 100);
-            backend.cycleVisualization();
-            backend.cycleVisualization();
+            backend.cycleView();
+            backend.cycleView();
             backend.nudgeVisualOffset(-15);
             backend.savePreset(0);
         }
@@ -420,7 +449,9 @@ private slots:
         QCOMPARE(backend.accents(), 0b100);
         QCOMPARE(backend.subdivision(), 2);
         QCOMPARE(backend.volume(), 100);
-        QCOMPARE(backend.visualization(), int(Backend::Trace));
+        // Two on from the Tunnel, the usual one.
+        const QStringList views = Views::names();
+        QCOMPARE(backend.view(), views.value((views.indexOf("Tunnel") + 2) % views.size()));
         QCOMPARE(backend.visualOffset(), -15);
         QCOMPARE(backend.silentBeats(), 0b001);
         QCOMPARE(backend.gapPlay(), 2);
@@ -862,18 +893,23 @@ private slots:
         QTest::keyClick(window, Qt::Key_Right);
         QCOMPARE(backend.beatsPerBar(), 5);
 
-        // V cycles the ways of drawing the beats; each one runs a few beats
-        // without a warning, and the choice is kept.
+        // V goes through every view, a new one too; each loads and runs a
+        // few beats without a warning, and round it comes back.
         backend.setStartBpm(240);
-        const QStringList views{"Drops", "Trace", "Polygon", "Jelly", "Fractal", "Tunnel"};
-        for (const QString &name : views) {
+        const QString first = backend.view();
+        const QStringList views = backend.views();
+        auto *loader = item(window->contentItem(), "viewLoader");
+        for (int i = 1; i <= views.size(); ++i) {
             QTest::keyClick(window, Qt::Key_V);
+            const QString name = views.value((views.indexOf(first) + i) % views.size());
+            QCOMPARE(backend.view(), name);
             QCOMPARE(toast->property("text").toString(), name);
+            QTRY_VERIFY(loader->property("item").value<QObject *>());
             backend.togglePlay();
             QTest::qWait(400);
             backend.stop();
         }
-        QCOMPARE(backend.visualization(), int(Backend::Tunnel));
+        QCOMPARE(backend.view(), first);
 
         // While playing, the settings fade after a moment and come back on a change.
         auto *settings = item(window->contentItem(), "settings");

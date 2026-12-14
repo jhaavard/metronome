@@ -38,7 +38,7 @@ P opens nine preset slots. Saving to one (its disk icon, or Ctrl+1–9) asks for
 | - = | Change volume |
 | M | Mute the clicks; the beats on screen keep going |
 | Shift+M | Gap bars: some bars with clicks, then some without (1 and 1, 2 and 2, 4 and 4, off) |
-| V | Cycle beat visualization (Tunnel, Drops, Trace, Polygon, Jelly, Fractal) |
+| V | Cycle beat visualization (Drops, Fractal, Jelly, Polygon, Trace, Tunnel) |
 | P | Show or hide presets (1–9 loads a slot, Ctrl+1–9 saves to it, while they are open) |
 | G | Toggle glass background |
 | F | Toggle full screen |
@@ -57,3 +57,21 @@ bin/build
 bin/test
 cmake --install build --prefix ~/.local
 ```
+
+## Adding a view
+
+Each way of drawing the beats is one QML file in `src/views`, and adding one is adding a file: the app finds it as it starts, names it by its file (`src/views/Rain.qml` is *Rain*) and puts it in V's turn alphabetically. A view is an `Item` that fills the window:
+
+```qml
+import QtQuick
+import Tempo
+
+Item {
+    // What V shows, and what translators see.
+    readonly property string title: qsTr("Rain")
+    // Everything the view knows of the app: see src/scene/Scene.qml.
+    required property Scene scene
+}
+```
+
+The `Scene` carries the beat (`playing`, `beat`, `beatsPerBar`, `subdivision`, `accents`, `silentBeats`, `beatMs` and the `beatStarted(count)` signal), where to draw (`bandTop`, `bandBottom`, `zoom`) and the theme's colours (`foreground`, `accent`, `background`, `light`, `tint(alpha)`). A view reads nothing else of the app's. For moving on the beat, `BeatTimeline` steers a position onto the clicks and `Clock` calls back on each frame while it is needed; the views in `src/views` show both in use. Add the title to `src/i18n/en.json`, then `bin/test` loads every view and plays a few beats in it, and fails on any QML warning. To look at it without a display, put `view=Rain` under `[current]` in a scratch `Tempo/tempo.conf` and run the app with `XDG_CONFIG_HOME` pointing there and `OMARCHY_LOOK_SCREENSHOT=shot.png OMARCHY_LOOK_KEYS=Space`.
