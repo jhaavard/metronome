@@ -1002,8 +1002,10 @@ ApplicationWindow {
         id: group
         property string title
         property var keys
-        // As wide as this group's widest key.
-        property real keyWidth: 0
+        // Its widest key; the keys take keyWidth, by default that, so
+        // groups shown together can share one.
+        property real widestKey: 0
+        property real keyWidth: widestKey
         spacing: 0
         SectionTitle {
             text: group.title
@@ -1015,10 +1017,10 @@ ApplicationWindow {
                 required property var modelData
                 Layout.fillWidth: true
                 Layout.preferredHeight: 20 * win.textZoom
-                spacing: 8
+                spacing: 12
                 Label {
                     Layout.preferredWidth: group.keyWidth
-                    onImplicitWidthChanged: group.keyWidth = Math.max(group.keyWidth, implicitWidth)
+                    onImplicitWidthChanged: group.widestKey = Math.max(group.widestKey, implicitWidth)
                     text: modelData[0]
                     color: theme.foreground
                     opacity: win.inkHigh
@@ -1320,6 +1322,8 @@ ApplicationWindow {
     Panel {
         id: help
         objectName: "help"
+        // One key column for every group, so their descriptions line up.
+        readonly property real keyWidth: Math.max(playbackKeys.widestKey, windowKeys.widestKey, tempoKeys.widestKey)
 
         ColumnLayout {
             anchors.fill: parent
@@ -1338,7 +1342,9 @@ ApplicationWindow {
                     spacing: 14
 
                     KeyGroup {
+                        id: playbackKeys
                         Layout.fillWidth: true
+                        keyWidth: help.keyWidth
                         title: qsTr("Playback")
                         keys: [
                             ["Space", qsTr("Play / stop")],
@@ -1350,7 +1356,9 @@ ApplicationWindow {
                     }
 
                     KeyGroup {
+                        id: windowKeys
                         Layout.fillWidth: true
+                        keyWidth: help.keyWidth
                         title: qsTr("Window")
                         keys: [
                             ["P", qsTr("Presets")],
@@ -1364,9 +1372,11 @@ ApplicationWindow {
                 }
 
                 KeyGroup {
+                    id: tempoKeys
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     Layout.alignment: Qt.AlignTop
+                    keyWidth: help.keyWidth
                     title: qsTr("Tempo")
                     keys: [
                         ["↑ ↓", qsTr("Start tempo")],
