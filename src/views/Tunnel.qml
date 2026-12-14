@@ -109,7 +109,10 @@ Item {
             timeline.reset()
             tunnel.update()
         }
-        function onAccentsChanged() { tunnel.update() }
+        // A click on a beat can change its accent and its silence at once:
+        // redrawn once both are in.
+        function onAccentsChanged() { Qt.callLater(tunnel.update) }
+        function onSilentBeatsChanged() { Qt.callLater(tunnel.update) }
     }
     Clock {
         running: scene.playing

@@ -152,7 +152,10 @@ Item {
             }
             timeline.reset()
         }
-        function onAccentsChanged() { trace.rebuild() }
+        // A click on a beat can change its accent and its silence at once:
+        // redrawn once both are in.
+        function onAccentsChanged() { Qt.callLater(trace.rebuild) }
+        function onSilentBeatsChanged() { Qt.callLater(trace.rebuild) }
     }
     Connections {
         target: scene

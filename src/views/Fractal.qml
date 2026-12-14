@@ -69,7 +69,10 @@ Item {
             timeline.reset()
             screen.requestPaint()
         }
+        // A click on a beat can change its accent and its silence at once:
+        // redrawn once both are in.
         function onAccentsChanged() { screen.requestPaint() }
+        function onSilentBeatsChanged() { screen.requestPaint() }
         function onBeatsPerBarChanged() { screen.requestPaint() }
     }
     Connections {

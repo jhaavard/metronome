@@ -898,6 +898,38 @@ private slots:
         QTest::keyClick(window, Qt::Key_Right);
         QCOMPARE(backend.beatsPerBar(), 5);
 
+        // Silencing a beat takes its heartbeat off the Trace: with every
+        // beat silent, the line is flat but for the clicks between beats.
+        {
+            while (backend.view() != "Trace")
+                QTest::keyClick(window, Qt::Key_V);
+            auto *viewLoader = item(window->contentItem(), "viewLoader");
+            QTRY_COMPARE(viewLoader->property("item").value<QObject *>()->property("title").toString(), QString("Trace"));
+            QObject *trace = viewLoader->property("item").value<QObject *>();
+            auto highest = [&] {
+                double top = 1e9;
+                for (const QVariant &point : trace->property("line").toList())
+                    top = std::min(top, point.toMap().value("y").toDouble());
+                return trace->property("level").toDouble() - top;
+            };
+            const int subdivision = backend.subdivision();
+            while (backend.subdivision() != 1)
+                backend.cycleSubdivision();
+            QVERIFY(highest() > 1);
+            const int accents = backend.accents(), silent = backend.silentBeats();
+            for (int beat = 0; beat < backend.beatsPerBar(); ++beat)
+                while (!((backend.silentBeats() >> beat) & 1))
+                    backend.cycleBeat(beat);
+            QTRY_VERIFY(highest() < 0.01);
+            for (int beat = 0; beat < backend.beatsPerBar(); ++beat)
+                while (((backend.accents() >> beat) & 1) != ((accents >> beat) & 1)
+                       || ((backend.silentBeats() >> beat) & 1) != ((silent >> beat) & 1))
+                    backend.cycleBeat(beat);
+            while (backend.subdivision() != subdivision)
+                backend.cycleSubdivision();
+            QTRY_VERIFY(highest() > 1);
+        }
+
         // V goes through every view, a new one too; each loads and runs a
         // few beats without a warning, and round it comes back.
         backend.setStartBpm(240);
