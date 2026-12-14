@@ -1285,21 +1285,32 @@ ApplicationWindow {
             function placeX(along) {
                 return width / 2 + (along + 0.5 - beats / 2) * slot
             }
+            // A number from 0 to 1 that looks random, the same each time for
+            // the same landing (counted in clicks since Play) and purpose, so
+            // a ball keeps its quirks from the moment it shows until it sinks.
+            function chance(id, purpose) {
+                const v = Math.sin(id * 12.9898 + purpose * 78.233) * 43758.5453
+                return v - Math.floor(v)
+            }
             // The landing m clicks after the last beat began: where in the
-            // bar it is, and what kind.
+            // bar it is, and what kind. It lands a little to one side of its
+            // place, by chance, and is a little bigger or smaller; it always
+            // lands on its click.
             function landing(m) {
                 const along = side + Math.floor(m / clicks)
                 const beat = mod(along, beats), click = mod(m, clicks)
                 const onBeat = click === 0
+                const id = (target - 1) * clicks + m
                 return {
-                    beat: beat, onBeat: onBeat,
-                    x: placeX(beat + click / clicks),
+                    id: id, beat: beat, onBeat: onBeat,
+                    x: placeX(beat + click / clicks) + (chance(id, 1) - 0.5) * slot / (3 * clicks),
+                    grow: 0.88 + 0.24 * chance(id, 2),
                     accented: onBeat && ((backend.accents >> beat) & 1),
                     silent: onBeat && ((backend.silentBeats >> beat) & 1)
                 }
             }
             function ballSize(l) {
-                return (l.onBeat ? (l.accented ? 8 : 6.5) : 4) * win.zoom
+                return (l.onBeat ? (l.accented ? 8 : 6.5) : 4) * l.grow * win.zoom
             }
             // How far below the surface a ball is, some seconds after it went
             // in: it goes in fast, the water slows it within a moment, and it
@@ -1333,13 +1344,17 @@ ApplicationWindow {
                                sink: sink, entry: 7 * sink,
                                // The column of water thrown back up after the
                                // ball, and whether it has let go of its drop.
-                               jet: power >= 0.45 ? (8 + 14 * power) * z : 0,
+                               // As tall as the hit makes it, give or take a
+                               // quarter; a big one now and then lets go of
+                               // two drops.
+                               jet: power >= 0.45 ? (8 + 14 * power) * (0.75 + 0.5 * chance(l.id, 3)) * z : 0,
                                jetTime: 0.16 + 0.1 * power, jetWidth: (1.3 + 1.2 * power) * z,
-                               pinched: power < 1 })
+                               pinched: power < 1, twin: power >= 1 && chance(l.id, 5) < 0.3 })
                 while (sinking.length > 48)
                     sinking.shift()
                 // The crown: a few drops thrown up and out as the ball hits.
-                const crown = power >= 1 ? 4 : power > 0.3 ? 2 : 0
+                const crown = power >= 1 ? 3 + Math.floor(3 * chance(l.id, 4))
+                            : power > 0.3 ? 1 + Math.floor(3 * chance(l.id, 4)) : 0
                 for (let k = 0; k < crown; ++k) {
                     const side = k % 2 ? 1 : -1
                     const lean = (25 + 40 * Math.random()) * Math.PI / 180
@@ -1407,8 +1422,12 @@ ApplicationWindow {
                     for (const ball of drops.sinking) {
                         if (!ball.pinched && drops.clock - ball.at > 0.06 + ball.jetTime / 2) {
                             ball.pinched = true
+                            const sideways = (Math.random() - 0.5) * 16 * win.zoom
                             drops.throwDrop(ball.x, ball.jet, Math.sqrt(2 * drops.gravity * 0.3 * ball.jet),
-                                            (Math.random() - 0.5) * 16 * win.zoom, ball.jetWidth * 1.1)
+                                            sideways, ball.jetWidth * 1.1)
+                            if (ball.twin)
+                                drops.throwDrop(ball.x, ball.jet * 0.85, Math.sqrt(2 * drops.gravity * 0.12 * ball.jet),
+                                                -sideways * 0.6, ball.jetWidth * 0.8)
                         }
                     }
                     for (const drop of drops.spray) {
