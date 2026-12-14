@@ -38,6 +38,13 @@ Item {
     // round each other, meeting in a line at the middle and weaving
     // apart again after it.
     property bool woven: false
+    // Or a game the pieces play, each its own view: "bounce" (a ball
+    // bouncing from piece to piece, landing on each as its click sounds),
+    // "dominoes" (each tipping over on its click), "wave" (each jumping up
+    // as it reaches the middle, like a stadium wave), "popcorn" (each
+    // popping up out of a pan on its click) or "train" (the numbers on
+    // carriages, accented beats on locomotives puffing smoke).
+    property string act: ""
     readonly property real zoom: scene.zoom
     readonly property int beats: Math.max(1, scene.beatsPerBar)
     readonly property int clicks: Math.max(1, scene.subdivision)
@@ -45,7 +52,12 @@ Item {
     readonly property real middleY: scene.bandTop + band / 2
     // Where the beat now is, the middle, and how big the numbers are; the tape gives
     // each beat room for its number and its clicks' dots.
-    readonly property real nowX: width / 2
+    // The games need room above the tape to jump into, which the tempo
+    // takes in the middle: there the beat is off to the left, clear of
+    // it, with the open window above to play in, up to the corner buttons.
+    readonly property bool playful: act !== ""
+    readonly property real nowX: playful ? Math.max(width * 0.25, width / 2 - 200 * zoom) : width / 2
+    readonly property real room: Math.max(slot, middleY - slot * 0.45 - scene.clearTop - 10 * zoom)
     readonly property real slot: Math.max(10 * zoom, Math.min(band * 0.85, 90 * zoom))
     readonly property real spacing: slot * 1.15 + (clicks - 1) * slot * 0.5
 
@@ -97,9 +109,52 @@ Item {
     // Once played, how far a piece has floated off, in beats since it
     // passed the middle.
     function floated(d) { return messy && d < 0 ? -d : 0 }
+    // How strongly things fall, for the popcorn, in pixels a second each
+    // second, and how long a domino takes to fall, done before the next
+    // piece's click.
+    readonly property real gravity: 2000 * zoom
+    readonly property real toppleTime: Math.min(0.3, 0.6 * scene.beatMs / 1000 / clicks)
+    // How big a click's dot is.
+    readonly property real dotSize: Math.max(3 * zoom, slot * 0.09)
+
+    // The pieces counted along the tape, a number every so many: whether
+    // the ball lands on piece k (every piece but a silent beat's number,
+    // which it bounces over), and how high the top of piece k is.
+    function isNumber(k) { return mod(k, clicks) === 0 }
+    function landsOn(k) {
+        return !isNumber(k) || !marked(scene.silentBeats, beatAt(Math.round(k / clicks)))
+    }
+    function topOf(k) {
+        return isNumber(k) ? middleY - slot * 0.42 : middleY - dotSize / 2
+    }
+    // Where the ball is: between the piece it last landed on and the next
+    // it lands on, as far through the hop as the tape is between them,
+    // over an arc as high as the gap is long (higher onto an accented
+    // beat, lower onto a dot). It stays in the middle; the tape runs
+    // under it.
+    function ballAt() {
+        const p = position * clicks
+        let from = Math.floor(p), to = from + 1
+        for (let i = 0; i < 2 * clicks && !landsOn(from); ++i)
+            --from
+        for (let i = 0; i < 2 * clicks && !landsOn(to); ++i)
+            ++to
+        const f = Math.max(0, Math.min(1, (p - from) / (to - from)))
+        let high = room * 0.6 * Math.pow((to - from) / clicks * Math.max(1, clicks / 2), 0.7)
+        if (!isNumber(to))
+            high *= 0.45
+        else if (marked(scene.accents, beatAt(Math.round(to / clicks))))
+            high *= 1.45
+        high = Math.min(high, room * 0.95)
+        return {
+            y: topOf(from) + (topOf(to) - topOf(from)) * f - high * 4 * f * (1 - f),
+            landing: Math.min(f, 1 - f)
+        }
+    }
+
     function inside(along) {
-        const off = Math.abs(along - position) * spacing
-        return Math.max(0, Math.min(1, (width / 2 - off) / (width * 0.2)))
+        const x = nowX + (along - position) * spacing
+        return Math.max(0, Math.min(1, Math.min(x, width - x) / (width * 0.15)))
     }
 
     Connections {
@@ -117,6 +172,16 @@ Item {
         visible: false
         font.pixelSize: Math.round(counter.slot * 0.9)
         font.weight: Font.Bold
+    }
+
+    // The train's track, under the wheels.
+    Rectangle {
+        visible: counter.act === "train"
+        x: 0
+        width: counter.width
+        y: Math.round(counter.middleY + counter.slot * 0.62)
+        height: Math.max(1, Math.round(1.5 * counter.zoom))
+        color: counter.scene.tint(0.5)
     }
 
     // The tape: enough beats to cross the window, each placed by where it
@@ -137,8 +202,84 @@ Item {
                 // An accented beat stands out of the faded scene, so a
                 // theme's subtle accent still shows.
                 parent: place.accented && !place.silent && counter.scene.overlay ? counter.scene.overlay : place
+                id: piece
                 tape: counter
                 along: place.along
+                silent: place.silent
+                accented: place.accented
+                reach: counter.slot * 0.45
+                halfWidth: counter.slot * 0.27
+
+                // The train: the number rides in a carriage on two wheels,
+                // turning as it rolls; an accented beat's is a locomotive,
+                // with a chimney that puffs smoke as its click sounds.
+                Item {
+                    visible: counter.act === "train"
+                    readonly property color ink: counter.scene.tint(0.8)
+                    readonly property real line: Math.max(1, 1.5 * counter.zoom)
+                    Rectangle {
+                        x: -width / 2
+                        y: -counter.slot * 0.46
+                        width: counter.slot * 0.82
+                        height: counter.slot * 0.9
+                        radius: Math.min(4 * counter.zoom, counter.slot * 0.08)
+                        color: "transparent"
+                        border.width: parent.line
+                        border.color: parent.ink
+                    }
+                    Rectangle {
+                        visible: place.accented && !place.silent
+                        x: counter.slot * 0.16
+                        y: -counter.slot * 0.46 - height + parent.line
+                        width: counter.slot * 0.16
+                        height: counter.slot * 0.24
+                        color: "transparent"
+                        border.width: parent.line
+                        border.color: parent.ink
+                    }
+                    Repeater {
+                        model: 2
+                        Rectangle {
+                            required property int index
+                            readonly property real size: counter.slot * 0.2
+                            x: (index === 0 ? -0.22 : 0.22) * counter.slot - size / 2
+                            y: counter.slot * 0.62 - size
+                            width: size
+                            height: size
+                            radius: size / 2
+                            color: counter.scene.background
+                            border.width: Math.max(1, 1.5 * counter.zoom)
+                            border.color: counter.scene.tint(0.8)
+                            // A spoke, turning as the wheel rolls along.
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 1.2 * counter.zoom
+                                height: parent.size * 0.8
+                                color: counter.scene.tint(0.8)
+                                rotation: piece.ahead * counter.spacing / (parent.size / 2) * 180 / Math.PI
+                            }
+                        }
+                    }
+                    // Smoke: a few puffs from the chimney once its click has
+                    // sounded, rising, growing and thinning out, left behind
+                    // the moving train.
+                    Repeater {
+                        model: place.accented && !place.silent ? 4 : 0
+                        Rectangle {
+                            required property int index
+                            readonly property real age: piece.since - index * 0.12
+                            visible: age > 0 && age < 1.2
+                            readonly property real size: counter.slot * 0.14 * (1 + 3 * Math.max(0, age))
+                            x: counter.slot * 0.24 + Math.max(0, age) * counter.spacing * 0.5 - size / 2
+                            y: -counter.slot * 0.7 - Math.max(0, age) * counter.room * 0.8 - size / 2
+                            width: size
+                            height: size
+                            radius: size / 2
+                            color: counter.scene.tint(1)
+                            opacity: 0.5 * Math.max(0, 1 - age / 1.2)
+                        }
+                    }
+                }
 
                 // The number, growing a little and brighter in the middle.
                 Item {
@@ -179,8 +320,11 @@ Item {
                     readonly property real near: counter.nearness(along)
                     tape: counter
                     along: place.along + (index + 1) / counter.clicks
+                    dot: true
+                    reach: counter.dotSize / 2
+                    halfWidth: counter.dotSize / 2
                     Rectangle {
-                        width: Math.max(3 * counter.zoom, counter.slot * 0.09)
+                        width: counter.dotSize
                         height: width
                         x: -width / 2
                         y: -height / 2
@@ -191,6 +335,28 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    // The ball, bouncing in the middle as the tape runs under it, over
+    // the faded scene so it is always clear; squashed a little as it lands.
+    Rectangle {
+        id: ball
+        parent: counter.scene.overlay ? counter.scene.overlay : counter
+        visible: counter.act === "bounce"
+        readonly property var at: visible ? counter.ballAt() : ({ y: 0, landing: 1 })
+        readonly property real squash: Math.max(0, 1 - at.landing / 0.08)
+        width: Math.max(7 * counter.zoom, counter.slot * 0.26)
+        height: width
+        radius: width / 2
+        x: counter.nowX - width / 2
+        y: at.y - height
+        color: counter.scene.foreground
+        transform: Scale {
+            origin.x: ball.width / 2
+            origin.y: ball.height
+            xScale: 1 + 0.25 * ball.squash
+            yScale: 1 - 0.3 * ball.squash
         }
     }
 }
