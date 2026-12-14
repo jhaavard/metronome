@@ -86,9 +86,12 @@ ApplicationWindow {
         if (mode === 1)
             return qsTr("Gradual") + " · " + (byTime ? qsTr("over %1").arg(timeLabel(Number(saved.rampSeconds)))
                                                      : qsTr("over %Ln bars", "", Number(saved.rampBars)))
-        if (mode === 2)
-            return qsTr("Stepwise") + " · " + (byTime ? qsTr("every %1").arg(timeLabel(Number(saved.stepSeconds)))
-                                                      : qsTr("every %Ln bars", "", Number(saved.barsPerStep)))
+        if (mode === 2) {
+            // As the ramp says it: how far each step goes, and how often.
+            const step = (Number(saved.endBpm) >= Number(saved.startBpm) ? "+" : "−") + Number(saved.stepBpm)
+            return qsTr("Stepwise") + " · " + (byTime ? qsTr("%1 BPM every %2").arg(step).arg(timeLabel(Number(saved.stepSeconds)))
+                                                      : qsTr("%1 BPM every %Ln bars", "", Number(saved.barsPerStep)).arg(step))
+        }
         return qsTr("Constant")
     }
     function loadPresetSlot(slot) {
@@ -97,12 +100,9 @@ ApplicationWindow {
         backend.loadPreset(slot)
         presetPopup.close()
     }
-    // Saving asks for a name at once; Enter keeps it.
     function savePresetSlot(slot) {
         backend.savePreset(slot)
         notify(qsTr("Saved to slot %1").arg(slot + 1))
-        if (presetPopup.opened)
-            presetPopup.editing = slot
     }
     function togglePopup(popup, other) {
         if (popup.opened) {
@@ -199,10 +199,8 @@ ApplicationWindow {
 
     // Shortcuts
 
-    // While a preset's name is typed, the keys are letters.
-    readonly property bool typing: presetPopup.editing >= 0
-    Shortcut { sequence: "H"; context: Qt.ApplicationShortcut; enabled: !win.typing; onActivated: win.togglePopup(help, presetPopup) }
-    Shortcut { sequence: "P"; context: Qt.ApplicationShortcut; enabled: !win.typing; onActivated: win.togglePopup(presetPopup, help) }
+    Shortcut { sequence: "H"; context: Qt.ApplicationShortcut; onActivated: win.togglePopup(help, presetPopup) }
+    Shortcut { sequence: "P"; context: Qt.ApplicationShortcut; onActivated: win.togglePopup(presetPopup, help) }
     Repeater {
         model: backend.presetSlots
         Item {
@@ -210,13 +208,13 @@ ApplicationWindow {
             Shortcut {
                 sequence: String(index + 1)
                 context: Qt.ApplicationShortcut
-                enabled: presetPopup.opened && !win.typing
+                enabled: presetPopup.opened
                 onActivated: win.loadPresetSlot(index)
             }
             Shortcut {
                 sequence: "Ctrl+" + (index + 1)
                 context: Qt.ApplicationShortcut
-                enabled: presetPopup.opened && !win.typing
+                enabled: presetPopup.opened
                 onActivated: win.savePresetSlot(index)
             }
         }
@@ -1070,15 +1068,9 @@ ApplicationWindow {
     Panel {
         id: presetPopup
         objectName: "presetPopup"
-        // The slot whose name is being typed, or -1.
-        property int editing: -1
         property string hoverNote
-        // Typing a name keeps the panel open until Enter or Escape.
-        closePolicy: editing >= 0 ? Popup.NoAutoClose : Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        onClosed: {
-            editing = -1
-            hoverNote = ""
-        }
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onClosed: hoverNote = ""
 
 
         ColumnLayout {
@@ -1106,31 +1098,10 @@ ApplicationWindow {
                     id: slot
                     required property int index
                     readonly property bool saved: win.presetIsSaved(index)
-                    readonly property string name: {
-                        backend.presetRevision
-                        return saved ? String(backend.preset(index).name || "") : ""
-                    }
                     readonly property bool current: {
                         backend.configRevision
                         backend.presetRevision
                         return backend.presetIsCurrent(index)
-                    }
-                    readonly property bool editing: presetPopup.editing === index
-                    onEditingChanged: {
-                        // Done typing: the keys go back to the panel.
-                        if (!editing) {
-                            if (nameField.activeFocus)
-                                presetPopup.contentItem.forceActiveFocus()
-                            return
-                        }
-                        nameField.text = name
-                        nameField.selectAll()
-                        // Scrolled into view, if it is out of it.
-                        if (y < presetList.contentY)
-                            presetList.contentY = y
-                        else if (y + height > presetList.contentY + presetList.height)
-                            presetList.contentY = y + height - presetList.height
-                        Qt.callLater(() => nameField.forceActiveFocus())
                     }
                     width: ListView.view.width
                     height: 42 * win.textZoom
@@ -1150,7 +1121,7 @@ ApplicationWindow {
                         id: slotArea
                         anchors.fill: parent
                         hoverEnabled: true
-                        enabled: slot.saved && !slot.editing
+                        enabled: slot.saved
                         cursorShape: Qt.PointingHandCursor
                         onClicked: win.loadPresetSlot(slot.index)
                     }
@@ -1177,8 +1148,7 @@ ApplicationWindow {
 
                             Label {
                                 Layout.fillWidth: true
-                                visible: !slot.editing
-                                text: slot.name || win.presetBpmLabel(slot.index)
+                                text: win.presetBpmLabel(slot.index)
                                 color: theme.foreground
                                 opacity: slot.saved ? win.inkHigh : win.inkLow
                                 font.pixelSize: win.textL
@@ -1186,53 +1156,10 @@ ApplicationWindow {
                                 elide: Text.ElideRight
                             }
 
-                            // The name, typed in place: Enter keeps it, Escape doesn't.
-                            Item {
-                                Layout.fillWidth: true
-                                visible: slot.editing
-                                implicitHeight: nameField.implicitHeight + 2
-
-                                TextInput {
-                                    id: nameField
-                                    objectName: "presetName"
-                                    width: parent.width
-                                    maximumLength: 40
-                                    clip: true
-                                    color: theme.foreground
-                                    selectionColor: win.tint(0.25)
-                                    selectedTextColor: theme.foreground
-                                    selectByMouse: true
-                                    font.pixelSize: win.textL
-                                    font.weight: Font.DemiBold
-                                    onAccepted: {
-                                        backend.renamePreset(slot.index, text)
-                                        presetPopup.editing = -1
-                                    }
-                                    Keys.onEscapePressed: event => {
-                                        event.accepted = true
-                                        presetPopup.editing = -1
-                                    }
-                                }
-                                Label {
-                                    visible: nameField.text.length === 0
-                                    text: qsTr("Name this preset")
-                                    color: theme.foreground
-                                    opacity: win.inkLow
-                                    font: nameField.font
-                                }
-                                Rectangle {
-                                    anchors.bottom: parent.bottom
-                                    width: parent.width
-                                    height: 1
-                                    color: win.tint(0.3)
-                                }
-                            }
-
                             Label {
                                 Layout.fillWidth: true
                                 visible: slot.saved
-                                text: (slot.name ? win.presetBpmLabel(slot.index) + " · " : "")
-                                      + win.presetDetailLabel(slot.index)
+                                text: win.presetDetailLabel(slot.index)
                                 color: theme.foreground
                                 opacity: win.inkMid
                                 font.pixelSize: win.textS
@@ -1241,29 +1168,8 @@ ApplicationWindow {
                         }
 
                         PresetAction {
-                            objectName: "renamePreset"
-                            visible: slot.saved && !slot.editing && (slotArea.containsMouse || hovered)
-                            note: qsTr("Rename preset %1").arg(slot.index + 1)
-                            onClicked: presetPopup.editing = slot.index
-                            // A pencil.
-                            draw: context => {
-                                context.strokeStyle = theme.foreground
-                                context.lineWidth = 1.5
-                                context.lineJoin = "round"
-                                context.beginPath()
-                                context.moveTo(3, 15)
-                                context.lineTo(3.8, 11.6)
-                                context.lineTo(12.4, 3)
-                                context.lineTo(15, 5.6)
-                                context.lineTo(6.4, 14.2)
-                                context.closePath()
-                                context.stroke()
-                            }
-                        }
-
-                        PresetAction {
                             objectName: "deletePreset"
-                            visible: slot.saved && !slot.editing && (slotArea.containsMouse || hovered)
+                            visible: slot.saved && (slotArea.containsMouse || hovered)
                             note: qsTr("Delete preset %1").arg(slot.index + 1)
                             onClicked: backend.deletePreset(slot.index)
                             // A cross.
@@ -1312,9 +1218,7 @@ ApplicationWindow {
 
             Note {
                 Layout.topMargin: 8
-                text: presetPopup.hoverNote
-                      || (presetPopup.editing >= 0 ? qsTr("Enter keeps the name, Escape leaves it")
-                                                   : qsTr("1–9 loads a preset, Ctrl+1–9 saves to it"))
+                text: presetPopup.hoverNote || qsTr("1–9 loads a preset, Ctrl+1–9 saves to it")
             }
         }
     }

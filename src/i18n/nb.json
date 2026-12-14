@@ -29,12 +29,6 @@
   "Eighth-note triplets": "Åttendedelstrioler",
   "Empty": "Tom",
   "End tempo": "Sluttempo",
-  "Enter keeps the name, Escape leaves it": "Enter beholder navnet, Escape lar det være",
-  "every %1": "hver %1",
-  "every %Ln bars": {
-    "one": "for hver %Ln takt",
-    "other": "for hver %Ln takter"
-  },
   "Fractal": "Fraktal",
   "Full screen": "Fullskjerm",
   "Gap bars": "Pausetakter",
@@ -51,7 +45,6 @@
   "Mode": "Modus",
   "Mute": "Demp",
   "muted": "dempet",
-  "Name this preset": "Gi innstillingen et navn",
   "No audio output": "Ingen lydutgang",
   "over %1": "over %1",
   "over %Ln bars": {
@@ -67,7 +60,6 @@
   "Ramp end": "Rampeslutt",
   "Ramp length": "Rampelengde",
   "Reached %1 BPM": "Nådde %1 BPM",
-  "Rename preset %1": "Gi nytt navn til forhåndsinnstilling %1",
   "Save current settings to slot %1": "Lagre gjeldende innstillinger i plass %1",
   "Saved to slot %1": "Lagret i plass %1",
   "Shift for bigger steps. Click the tempo to tap, a beat to accent or silence it. Scroll a value to change it.": "Shift for større steg. Klikk tempoet for å tappe, et slag for å aksentuere eller dempe det. Rull over en verdi for å endre den.",

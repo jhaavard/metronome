@@ -29,12 +29,6 @@
   "Eighth-note triplets": "Eighth-note triplets",
   "Empty": "Empty",
   "End tempo": "End tempo",
-  "Enter keeps the name, Escape leaves it": "Enter keeps the name, Escape leaves it",
-  "every %1": "every %1",
-  "every %Ln bars": {
-    "one": "every %Ln bar",
-    "other": "every %Ln bars"
-  },
   "Fractal": "Fractal",
   "Full screen": "Full screen",
   "Gap bars": "Gap bars",
@@ -51,7 +45,6 @@
   "Mode": "Mode",
   "Mute": "Mute",
   "muted": "muted",
-  "Name this preset": "Name this preset",
   "No audio output": "No audio output",
   "over %1": "over %1",
   "over %Ln bars": {
@@ -67,7 +60,6 @@
   "Ramp end": "Ramp end",
   "Ramp length": "Ramp length",
   "Reached %1 BPM": "Reached %1 BPM",
-  "Rename preset %1": "Rename preset %1",
   "Save current settings to slot %1": "Save current settings to slot %1",
   "Saved to slot %1": "Saved to slot %1",
   "Shift for bigger steps. Click the tempo to tap, a beat to accent or silence it. Scroll a value to change it.": "Shift for bigger steps. Click the tempo to tap, a beat to accent or silence it. Scroll a value to change it.",

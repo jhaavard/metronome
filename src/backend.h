@@ -243,9 +243,7 @@ public:
     Q_INVOKABLE void nudgeVolume(int delta);
     Q_INVOKABLE void nudgeVisualOffset(int delta);
     Q_INVOKABLE QVariantMap preset(int slot) const;
-    // Saving keeps the slot's name.
     Q_INVOKABLE void savePreset(int slot);
-    Q_INVOKABLE void renamePreset(int slot, const QString &name);
     Q_INVOKABLE void deletePreset(int slot);
     // Whether the settings now are the ones this slot holds.
     Q_INVOKABLE bool presetIsCurrent(int slot) const;
