@@ -8,8 +8,10 @@
 // the bottom of the band, that keep their spacing; the blob's area, as
 // jelly can't be squeezed, so it bulges where it is pressed; a smooth
 // skin; and, loosely, its round shape, however it has turned. It is lit
-// from above on the left, with a soft shine that squashes with it. Each hop is thrown with just the speed and
-// gravity to land on time, so at a fast tempo it hops lower.
+// from above on the left, with a soft shine that squashes with it, and
+// holds a few small air bubbles that turn and squash with the gel, so
+// its turning shows. Each hop is thrown with just the speed and gravity
+// to land on time, so at a fast tempo it hops lower.
 
 import QtQuick
 import Tempo
@@ -267,6 +269,27 @@ Item {
         easing.type: Easing.OutCubic
     }
 
+    // How the body is turned and stretched from its round rest shape,
+    // as the linear map that best carries the rest shape onto the
+    // points about their middle: [a, b, c, d] for x' = a x + c y,
+    // y' = b x + d y. For a ring of points the best fit is simple.
+    function stretch(c) {
+        let a = 0, b = 0, cc = 0, d = 0
+        for (let i = 0; i < count; ++i) {
+            const px = xs[i] - c.x, py = ys[i] - c.y
+            a += px * shape[i].x
+            b += py * shape[i].x
+            cc += px * shape[i].y
+            d += py * shape[i].y
+        }
+        const k = 2 / (count * radius * radius)
+        return [a * k, b * k, cc * k, d * k]
+    }
+    // The air bubbles caught in the gel, where they sit and how big
+    // they are as shares of the radius, at rest.
+    readonly property var bubbles: [{ x: 0.38, y: 0.22, r: 0.13 }, { x: -0.12, y: 0.5, r: 0.08 },
+                                    { x: 0.5, y: -0.12, r: 0.06 }]
+
     // Where the blob's middle is across the window, to move the
     // canvas with it.
     property real middleX: width / 2
@@ -337,6 +360,24 @@ Item {
             context.lineWidth = 1.4 * z
             context.strokeStyle = fg
             context.stroke()
+            // The bubbles, carried round and squashed with the body:
+            // each a thin ring with a fleck of light on its upper left.
+            const m = jelly.stretch(c)
+            context.save()
+            // Set whole, in the canvas's own coordinates.
+            context.setTransform(m[0], m[1], m[2], m[3], c.x - x, c.y - y)
+            for (const bubble of jelly.bubbles) {
+                context.globalAlpha = 0.55
+                context.lineWidth = 1 * z
+                context.strokeStyle = fg
+                context.beginPath()
+                context.arc(bubble.x * r, bubble.y * r, bubble.r * r, 0, 2 * Math.PI)
+                context.stroke()
+                context.globalAlpha = 0.12
+                context.fillStyle = fg
+                context.fill()
+            }
+            context.restore()
             // The shine: a soft highlight near the top, squashed and
             // stretched with the body.
             context.save()
