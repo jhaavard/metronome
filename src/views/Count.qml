@@ -4,7 +4,9 @@
 // it comes up to it and fading back as it moves on, so the next few beats
 // are always in sight on the right. When a beat has several clicks, a
 // small dot for each click after the first follows its number on the
-// tape, lighting as it crosses the line in turn. However many beats and
+// tape, lighting as it crosses the line in turn. The numbers are drawn
+// in outline, and each fills with white as its click sounds, the fill
+// fading as it moves on. However many beats and
 // clicks, they keep their spacing and the tape simply runs faster. An
 // accented beat's number is in the accent colour, and a silent beat's is
 // only faintly there. At rest, the tape waits with 1 on the line.
@@ -13,6 +15,7 @@
 // number meets the line on its click however the tempo changes.
 
 import QtQuick
+import QtQuick.Shapes
 import Tempo
 
 Item {
@@ -66,6 +69,14 @@ Item {
         onAdvanced: ms => timeline.advance(ms)
     }
 
+    // The numbers' font: the app's, bold, as big as the slot allows.
+    Text {
+        id: digits
+        visible: false
+        font.pixelSize: Math.round(counter.slot * 0.9)
+        font.weight: Font.Bold
+    }
+
     // The playhead.
     Rectangle {
         x: Math.round(counter.playheadX - width / 2)
@@ -93,15 +104,38 @@ Item {
             opacity: counter.inside(along)
             visible: opacity > 0
 
-            Text {
-                x: -width / 2
-                y: -height / 2
-                text: place.beat
-                color: place.accented && !place.silent && counter.scene.playing ? counter.scene.accent : counter.scene.foreground
-                opacity: place.silent ? 0.15 : 0.35 + 0.65 * place.near
+            // The number, outlined only; as its click sounds it fills,
+            // white, and the fill fades as it moves on. A silent beat
+            // makes no sound, and does not fill.
+            Item {
+                id: numeral
+                readonly property color ink: place.accented && !place.silent && counter.scene.playing ? counter.scene.accent : counter.scene.foreground
+                readonly property real fill: !counter.scene.playing || place.silent || counter.position < place.along ? 0
+                                             : Math.pow(Math.max(0, 1 - (counter.position - place.along) / 0.7), 2)
+                // White, which is lost on a light theme's background; there
+                // the text colour fills it.
+                readonly property color fillColour: counter.scene.light ? counter.scene.foreground : "white"
+                opacity: place.silent ? 0.35 : 0.6 + 0.4 * place.near
                 scale: 0.6 + 0.4 * place.near
-                font.pixelSize: Math.round(counter.slot * 0.9)
-                font.weight: Font.Bold
+                // Both the outline and the fill are drawn from the glyphs'
+                // own outline, so they line up; centred by its bounds.
+                Shape {
+                    id: glyphs
+                    x: -boundingRect.x - boundingRect.width / 2
+                    y: -boundingRect.y - boundingRect.height / 2
+                    preferredRendererType: Shape.CurveRenderer
+                    ShapePath {
+                        strokeColor: "transparent"
+                        fillColor: Qt.rgba(numeral.fillColour.r, numeral.fillColour.g, numeral.fillColour.b, numeral.fill)
+                        PathText { text: place.beat; font: digits.font }
+                    }
+                    ShapePath {
+                        strokeColor: numeral.ink
+                        strokeWidth: Math.max(1.5, 2 * counter.zoom)
+                        fillColor: "transparent"
+                        PathText { text: place.beat; font: digits.font }
+                    }
+                }
             }
             // The clicks after the beat's first, along the tape behind it.
             Repeater {
