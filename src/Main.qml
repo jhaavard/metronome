@@ -811,18 +811,18 @@ ApplicationWindow {
                 spacing: 18 * win.textZoom
                 opacity: win.chromeOpacity
 
-                // Each mode drawn as the tempo it makes over time, a small
-                // soft chart on a shared floor: a level mound, a rise
-                // easing up, a stair. The name shows as it is chosen.
+                // Each mode drawn as the tempo it makes over time, a line in
+                // a small rounded frame: level, rising, a stair. The name
+                // shows as it is chosen.
                 Repeater {
                     model: 3
                     delegate: Item {
                         id: modeItem
                         required property int index
                         readonly property bool selected: backend.rampMode === index
-                        implicitWidth: Math.round(22 * win.textZoom)
-                        implicitHeight: Math.round(14 * win.textZoom)
-                        opacity: selected ? win.inkHigh : modeArea.containsMouse ? win.inkMid : 0.3
+                        implicitWidth: Math.round(28 * win.textZoom)
+                        implicitHeight: Math.round(20 * win.textZoom)
+                        opacity: selected ? win.inkHigh : modeArea.containsMouse ? win.inkMid : win.inkLow
                         Accessible.role: Accessible.RadioButton
                         Accessible.checked: selected
                         Accessible.name: win.modeNames[index]
@@ -830,53 +830,63 @@ ApplicationWindow {
                             id: modeIcon
                             anchors.fill: parent
                             readonly property color ink: theme.foreground
+                            readonly property bool chosen: modeItem.selected
                             onInkChanged: requestPaint()
+                            onChosenChanged: requestPaint()
                             onWidthChanged: requestPaint()
                             onHeightChanged: requestPaint()
                             onPaint: {
                                 const context = getContext("2d")
                                 context.reset()
-                                const w = width, h = height
-                                const level = share => h * (1 - share)
-                                // The outline, as corners round which it
-                                // turns softly: by r, less at the floor.
-                                const soft = 0.24 * h, foot = 0.08 * h
-                                let points
-                                if (modeItem.index === 0) {
-                                    points = [[0, h, foot], [0, level(0.5), soft], [w, level(0.5), soft], [w, h, foot]]
-                                } else if (modeItem.index === 1) {
-                                    // Easing up from low to the top.
-                                    points = [[0, h, foot]]
-                                    for (let i = 0; i <= 12; ++i) {
-                                        const t = i / 12
-                                        const eased = t * t * (3 - 2 * t)
-                                        points.push([t * w, level(0.16 + 0.84 * eased), i === 0 || i === 12 ? soft : 0])
-                                    }
-                                    points.push([w, h, foot])
-                                } else {
-                                    points = [[0, h, foot]]
-                                    for (let i = 0; i < 3; ++i) {
-                                        points.push([i * w / 3, level((i + 1) / 3), soft])
-                                        points.push([(i + 1) * w / 3, level((i + 1) / 3), i === 2 ? soft : soft * 0.6])
-                                    }
-                                    points.push([w, h, foot])
-                                }
-                                context.fillStyle = ink
+                                const w = Math.round(width), h = Math.round(height)
+                                // The frame: a 1 px line on whole pixels,
+                                // lightly filled when chosen.
+                                const radius = Math.round(0.22 * h)
                                 context.beginPath()
-                                const n = points.length
-                                const half = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
-                                const start = half(points[n - 1], points[0])
-                                context.moveTo(start[0], start[1])
-                                for (let i = 0; i < n; ++i) {
-                                    const corner = points[i], next = points[(i + 1) % n]
-                                    const to = half(corner, next)
-                                    if (corner[2] > 0)
-                                        context.arcTo(corner[0], corner[1], to[0], to[1], corner[2])
-                                    else
-                                        context.lineTo(corner[0], corner[1])
-                                }
+                                context.moveTo(0.5 + radius, 0.5)
+                                context.arcTo(w - 0.5, 0.5, w - 0.5, h - 0.5, radius)
+                                context.arcTo(w - 0.5, h - 0.5, 0.5, h - 0.5, radius)
+                                context.arcTo(0.5, h - 0.5, 0.5, 0.5, radius)
+                                context.arcTo(0.5, 0.5, w - 0.5, 0.5, radius)
                                 context.closePath()
-                                context.fill()
+                                if (chosen) {
+                                    context.fillStyle = Qt.rgba(ink.r, ink.g, ink.b, 0.12)
+                                    context.fill()
+                                }
+                                context.lineWidth = 1
+                                context.strokeStyle = Qt.rgba(ink.r, ink.g, ink.b, 0.55)
+                                context.stroke()
+                                // The tempo, inside it: from the left,
+                                // low, or level at the middle.
+                                const pad = Math.round(0.28 * h)
+                                const left = pad, right = w - pad, top = pad, bottom = h - pad
+                                const line = Math.max(1.5, Math.round(1.5 * win.textZoom))
+                                // A line of odd width sits on half pixels.
+                                const snap = v => Math.round(v) + (line % 2 === 1 ? 0.5 : 0)
+                                context.lineWidth = line
+                                context.strokeStyle = ink
+                                context.lineCap = "round"
+                                context.lineJoin = "round"
+                                context.beginPath()
+                                if (modeItem.index === 0) {
+                                    const y = snap((top + bottom) / 2)
+                                    context.moveTo(left, y)
+                                    context.lineTo(right, y)
+                                } else if (modeItem.index === 1) {
+                                    context.moveTo(left, bottom)
+                                    context.lineTo(right, top)
+                                } else {
+                                    const run = (right - left) / 3, lift = (bottom - top) / 2
+                                    context.moveTo(left, snap(bottom))
+                                    for (let i = 0; i < 3; ++i) {
+                                        const y = snap(bottom - i * lift)
+                                        const x = snap(left + (i + 1) * run)
+                                        context.lineTo(x, y)
+                                        if (i < 2)
+                                            context.lineTo(x, snap(bottom - (i + 1) * lift))
+                                    }
+                                }
+                                context.stroke()
                             }
                         }
                         MouseArea {
