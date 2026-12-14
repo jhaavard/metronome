@@ -5,6 +5,7 @@
 #include <QIcon>
 #include <QKeySequence>
 #include <QQmlApplicationEngine>
+#include <QQmlEngineExtensionPlugin>
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -15,6 +16,8 @@
 #include "theme.h"
 #include "translator.h"
 #include "views.h"
+
+Q_IMPORT_QML_PLUGIN(TempoPlugin)
 
 int main(int argc, char *argv[]) {
     // Needed so a glass (translucent) window can show the desktop behind it.
@@ -42,13 +45,12 @@ int main(int argc, char *argv[]) {
     Theme theme;
     Backend backend;
 
-    Views::registerTypes();
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
-    engine.load(QUrl("qrc:/Main.qml"));
+    engine.loadFromModule("Tempo", "Main");
     if (engine.rootObjects().isEmpty())
         return 1;
 

@@ -2,6 +2,7 @@
 
 #include <QColor>
 #include <QQuickItem>
+#include <QtQml/qqmlregistration.h>
 #include <QVector>
 
 // The Drops view's water surface, seen from the side: one line across the
@@ -22,6 +23,7 @@
 // the item, fading out at its ends.
 class WaterLine : public QQuickItem {
     Q_OBJECT
+    QML_ELEMENT
     Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY colorChanged)
     Q_PROPERTY(qreal zoom READ zoom WRITE setZoom NOTIFY zoomChanged)
     Q_PROPERTY(qreal thickness READ thickness WRITE setThickness NOTIFY thicknessChanged)

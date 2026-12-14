@@ -219,7 +219,7 @@ Item {
         for (let k = 0; k < outlines.count; ++k) {
             const outline = outlines.itemAt(k)
             if (outline)
-                outline.requestPaint()
+                outline.requestPaint() // qmllint disable missing-property
         }
     }
     onMorphChanged: repaint()

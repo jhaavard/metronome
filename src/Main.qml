@@ -21,7 +21,7 @@ ApplicationWindow {
     Material.background: win.color
     Material.foreground: theme.foreground
 
-    readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
+    readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft // qmllint disable missing-property
 
     // The design's few values. Everything grows with the window, so a large
     // or full-screen window reads from across a room; text grows more slowly.
@@ -63,11 +63,11 @@ ApplicationWindow {
     // Presets
 
     function presetIsSaved(slot) {
-        backend.presetRevision
+        backend.presetRevision // qmllint disable confusing-expression-statement
         return backend.preset(slot).saved === true
     }
     function presetBpmLabel(slot) {
-        backend.presetRevision
+        backend.presetRevision // qmllint disable confusing-expression-statement
         const saved = backend.preset(slot)
         if (!saved.saved)
             return qsTr("Empty")
@@ -76,7 +76,7 @@ ApplicationWindow {
         return qsTr("%1 → %2 BPM").arg(saved.startBpm).arg(saved.endBpm)
     }
     function presetDetailLabel(slot) {
-        backend.presetRevision
+        backend.presetRevision // qmllint disable confusing-expression-statement
         const saved = backend.preset(slot)
         if (!saved.saved)
             return ""
@@ -556,11 +556,11 @@ ApplicationWindow {
                     NumberAnimation { target: view; property: "opacity"; to: view.shown; duration: 250; easing.type: Easing.OutQuad }
                 }
                 function load() {
-                    setSource("qrc:/views/" + backend.view + ".qml", { scene: scene })
+                    setSource("views/" + backend.view + ".qml", { scene: scene })
                 }
                 onLoaded: {
                     if (announce)
-                        win.notify(item.title)
+                        win.notify(item.title) // qmllint disable missing-property
                     announce = false
                 }
                 Component.onCompleted: load()
@@ -1127,8 +1127,8 @@ ApplicationWindow {
                     required property int index
                     readonly property bool saved: win.presetIsSaved(index)
                     readonly property bool current: {
-                        backend.configRevision
-                        backend.presetRevision
+                        backend.configRevision // qmllint disable confusing-expression-statement
+                        backend.presetRevision // qmllint disable confusing-expression-statement
                         return backend.presetIsCurrent(index)
                     }
                     width: ListView.view.width

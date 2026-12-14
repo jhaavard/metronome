@@ -20,6 +20,8 @@
 #include "theme.h"
 #include "translator.h"
 #include "views.h"
+#include <QQmlEngineExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(TempoPlugin)
 #include "waterline.h"
 
 namespace {
@@ -182,7 +184,6 @@ class TempoTests : public QObject {
 private slots:
     void initTestCase() {
         QQuickStyle::setStyle("Material");
-        Views::registerTypes();
     }
 
     void clampsBpm() {
@@ -384,7 +385,7 @@ private slots:
         });
         QCOMPARE(views, sorted);
         for (const QString &name : views)
-            QVERIFY(QFile::exists(":/views/" + name + ".qml"));
+            QVERIFY(QFile::exists(":/qt/qml/Tempo/views/" + name + ".qml"));
     }
 
     // The view was once kept by its number, in a list that has since
@@ -815,7 +816,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
-        engine.load(QUrl("qrc:/Main.qml"));
+        engine.loadFromModule("Tempo", "Main");
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window);
