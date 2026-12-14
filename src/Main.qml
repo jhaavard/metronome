@@ -1945,8 +1945,8 @@ ApplicationWindow {
                     // Keep a little of each point's own wobble.
                     const wobbleX = (xs[i] - oldXs[i]) - (c.x - was.x)
                     const wobbleY = (ys[i] - oldYs[i]) - (c.y - was.y)
-                    oldXs[i] = xs[i] - vx * tick - 0.7 * wobbleX
-                    oldYs[i] = ys[i] - vy * tick - 0.7 * wobbleY
+                    oldXs[i] = xs[i] - vx * tick - 0.78 * wobbleX
+                    oldYs[i] = ys[i] - vy * tick - 0.78 * wobbleY
                 }
                 moving = true
             }
@@ -2006,8 +2006,8 @@ ApplicationWindow {
                         for (let i = 0; i < n; ++i) {
                             const gx = cx + shape[i].x * cos - shape[i].y * sin
                             const gy = cy + shape[i].x * sin + shape[i].y * cos
-                            xs[i] += (gx - xs[i]) * 0.01
-                            ys[i] += (gy - ys[i]) * 0.01
+                            xs[i] += (gx - xs[i]) * 0.006
+                            ys[i] += (gy - ys[i]) * 0.006
                         }
                         // Its area: jelly can't be squeezed, so where it is
                         // pressed in, the skin is pushed out square to
@@ -2048,7 +2048,7 @@ ApplicationWindow {
                             const j = (i + 1) % n
                             const dx = xs[j] - xs[i], dy = ys[j] - ys[i]
                             const d = Math.max(1e-6, Math.hypot(dx, dy))
-                            const k = 0.15 * (d - rest) / d
+                            const k = 0.11 * (d - rest) / d
                             xs[i] += dx * k
                             ys[i] += dy * k
                             xs[j] -= dx * k
