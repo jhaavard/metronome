@@ -111,8 +111,8 @@ Item {
     readonly property real beatTime: 0.75
     property real pace: 1
 
-    // Throws the blob to land at x a beat from now: in seconds of its
-    // own clock.
+    // Throws the blob to land at x by a beat from now: in seconds of
+    // its own clock.
     function hop(x, seconds) {
         hopped = true
         pace = beatTime * 1000 / scene.beatMs
@@ -123,11 +123,15 @@ Item {
         // No two hops quite alike: each a little higher or lower, and
         // given a little spin either way, up to 0.6 of a radian
         // over the hop. It still lands on time.
+        // It comes down a little before the click and is on the floor,
+        // squashing, as it sounds: so a click a little early, or a late
+        // frame, still finds it landed rather than in the air.
+        const air = 0.88 * seconds
         const height = Math.min(rise, 2400 * scene.zoom * seconds * seconds / 8) * (0.88 + 0.14 * Math.random())
-        gravity = 8 * height / (seconds * seconds)
-        const vx = (x - c.x) / seconds
-        const vy = (restY - c.y - gravity * seconds * seconds / 2) / seconds
-        const spin = (2 * Math.random() - 1) * 0.6 / seconds
+        gravity = 8 * height / (air * air)
+        const vx = (x - c.x) / air
+        const vy = (restY - c.y - gravity * air * air / 2) / air
+        const spin = (2 * Math.random() - 1) * 0.6 / air
         const was = centreOld()
         for (let i = 0; i < count; ++i) {
             // Keep a little of each point's own wobble.
