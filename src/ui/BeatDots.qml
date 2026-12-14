@@ -26,14 +26,8 @@ Row {
                 color: dot.silent ? "transparent" : dot.accented ? theme.accent : theme.foreground
                 border.width: dot.silent ? 1 : 0
                 border.color: theme.foreground
-                // The beat now is bright and a little bigger; an accented
-                // beat is always bright, so a theme's subtle accent shows,
-                // and grows to show the beat passing it.
-                readonly property bool now: backend.playing && backend.beat === dot.index + 1
-                opacity: (now || dot.accented && !dot.silent ? 0.95 : 0.3)
+                opacity: (backend.playing && backend.beat === dot.index + 1 ? 0.95 : 0.3)
                          + (dotArea.containsMouse ? 0.2 : 0)
-                scale: now ? 1.3 : 1
-                Behavior on scale { NumberAnimation { duration: 80 } }
             }
             // Click a beat to accent it, silence it, or set it back.
             MouseArea {

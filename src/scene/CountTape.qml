@@ -143,9 +143,7 @@ Item {
                     // flash is left to its growing brighter.
                     readonly property real flash: !counter.scene.playing || place.silent || counter.scene.light || counter.position < place.along ? 0
                                                   : Math.pow(Math.max(0, 1 - (counter.position - place.along) / 0.7), 2)
-                    // An accented beat at full strength, so a theme's subtle accent
-                    // shows.
-                    opacity: place.silent ? 0.35 : place.accented ? 1 : 0.6 + 0.4 * place.near
+                    opacity: place.silent ? 0.35 : 0.6 + 0.4 * place.near
                     scale: 0.87 + 0.13 * place.near
                     // Both the outline and the fill are drawn from the glyphs'
                     // own outline, so they line up; centred by its bounds.
