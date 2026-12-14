@@ -1961,9 +1961,12 @@ ApplicationWindow {
             // then pulling the points back towards their spacing, the
             // blob's area and its round shape, a little each step, so it
             // squashes and wobbles back.
+            // Time not yet stepped through: the body moves in even steps.
+            property real carry: 0
             function step(seconds) {
                 const dt = tick
-                for (let left = Math.min(seconds, 0.1); left > 1e-6; left -= dt) {
+                carry = Math.min(carry + seconds, 0.1)
+                for (; carry >= dt; carry -= dt) {
                     for (let i = 0; i < count; ++i) {
                         const vx = (xs[i] - oldXs[i]) * 0.998, vy = (ys[i] - oldYs[i]) * 0.998
                         oldXs[i] = xs[i]
@@ -2032,6 +2035,7 @@ ApplicationWindow {
                 running: backend.playing || jelly.moving
                 onAdvanced: ms => {
                     jelly.step(ms / 1000)
+                    jelly.middleX = jelly.centre().x
                     body.requestPaint()
                 }
             }
@@ -2042,17 +2046,32 @@ ApplicationWindow {
                 easing.type: Easing.OutCubic
             }
 
+            // Where the blob's middle is across the window, to move the
+            // canvas with it.
+            property real middleX: width / 2
+
+            // Only as big as the blob needs, from the top of its highest hop
+            // to its shadow on the floor, and moved along with it: a canvas
+            // the size of the window took most of the time to clear and send
+            // to the screen each frame.
             Canvas {
                 id: body
-                anchors.fill: parent
+                x: Math.round(jelly.middleX - width / 2)
+                y: Math.round(jelly.floorY + 6 * win.zoom - height)
+                width: Math.ceil(5 * jelly.radius)
+                height: Math.ceil(jelly.rise + 4 * jelly.radius + 6 * win.zoom)
                 onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
                 onPaint: {
                     const context = getContext("2d")
+                    context.setTransform(1, 0, 0, 1, 0, 0)
                     context.globalAlpha = 1
                     context.clearRect(0, 0, width, height)
                     const n = jelly.count, xs = jelly.xs, ys = jelly.ys
                     if (xs.length !== n)
                         return
+                    // Drawn in the view's coordinates.
+                    context.setTransform(1, 0, 0, 1, -x, -y)
                     const z = win.zoom, fg = theme.foreground
                     const c = jelly.centre()
                     // A shadow under it, smaller and fainter the higher it is.
