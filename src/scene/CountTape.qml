@@ -67,12 +67,14 @@ Item {
         const v = Math.sin(id * 12.9898 + purpose * 78.233) * 43758.5453
         return v - Math.floor(v)
     }
-    // How far a piece has come in, d beats ahead of the middle, from 0
-    // three beats ahead and beyond to 1 a beat before it, by when every
-    // piece is in line; each straightens up over it in its own way
+    // How far a piece has come in, d beats ahead of the middle: from 0
+    // jumbled, out beyond, to 1 straight and ready for the last four or
+    // five pieces (numbers and dots alike) before the middle. Each
+    // straightens up over the two beats before that in its own way
     // (TapePiece.qml).
+    readonly property real ready: 4.5 / clicks
     function approach(d) {
-        return Math.max(0, Math.min(1, (3 - d) / 2))
+        return Math.max(0, Math.min(1, (ready + 2 - d) / 2))
     }
     // Once played, how far a piece has floated off, in beats since it
     // passed the middle.

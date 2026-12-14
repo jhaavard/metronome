@@ -17,10 +17,10 @@ Item {
     readonly property real gone: tape.floated(ahead)
 
     // Each straightens up in its own manner, kept from when it shows: as
-    // in a crowd getting ready for something, a few smoothly, some too
-    // soon, some sleepily at the last moment, some shaking, and some
-    // fussing back and forth until it is just right. All are in line by
-    // a beat before the middle, so the beat reads. The way it is going is
+    // in a crowd getting ready for something, most smoothly, some too
+    // soon, some sleepily at the last moment, a few fussing back and
+    // forth until it is just right, and now and then one shaking. All are
+    // in line well before the middle, so the beat reads. The way it is going is
     // its time here, so all of it moves with the tape.
     readonly property real manner: tape.chance(along, 9)
     readonly property real phase: tape.chance(along, 10) * 2 * Math.PI
@@ -29,15 +29,15 @@ Item {
         const smooth = x => x * x * (3 - 2 * x)
         if (t >= 1)
             return 1
-        if (manner < 0.3)                                   // smoothly
+        if (manner < 0.45)                                  // smoothly
             return smooth(t)
-        if (manner < 0.48) {                                // too soon, overshooting
+        if (manner < 0.65) {                                // too soon, overshooting
             const u = Math.min(1, t * 2.4), c = 2.2
             return 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2)
         }
-        if (manner < 0.64)                                  // sleepily, at the last moment
+        if (manner < 0.82)                                  // sleepily, at the last moment
             return smooth(Math.max(0, (t - 0.6) / 0.4))
-        if (manner < 0.82)                                  // shaking all the way
+        if (manner < 0.88)                                  // shaking all the way
             return smooth(t)
         // Fussing: nearly there, back again, nearly, and then just right.
         return Math.max(0, Math.min(1, smooth(t) + 0.45 * Math.sin(t * Math.PI * 4 + phase) * (1 - t)))
@@ -46,9 +46,9 @@ Item {
     // What its manner adds on the way in, gone once it is in line: a slow
     // sleepy sway, a tremble, or fidgeting.
     readonly property real unsettled: 1 - approach
-    readonly property real swayed: manner >= 0.48 && manner < 0.64 ? Math.sin(ahead * 2.2 + phase) * 14 * mess : 0
-    readonly property real trembled: manner >= 0.64 && manner < 0.82 ? Math.sin(ahead * 47 + phase) * unsettled : 0
-    readonly property real fidgeted: manner >= 0.82 ? Math.sin(ahead * 13 + phase) * unsettled : 0
+    readonly property real swayed: manner >= 0.65 && manner < 0.82 ? Math.sin(ahead * 2.2 + phase) * 14 * mess : 0
+    readonly property real trembled: manner >= 0.82 && manner < 0.88 ? Math.sin(ahead * 47 + phase) * unsettled : 0
+    readonly property real fidgeted: manner >= 0.88 ? Math.sin(ahead * 13 + phase) * unsettled : 0
     // Floating off, it keeps going left, a little faster or slower, and
     // bends smoothly up or down, each its own way, turning slowly.
     readonly property real drift: gone * gone
