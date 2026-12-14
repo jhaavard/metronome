@@ -195,6 +195,7 @@ ApplicationWindow {
             win.notify(qsTr("At the end: %1").arg([qsTr("hold"), qsTr("loop"), qsTr("stop")][backend.rampEnd]))
         }
         function onSubdivisionChanged() { win.notify(win.subdivisionNames[backend.subdivision - 1]) }
+        function onRampModeChanged() { win.notify(win.modeNames[backend.rampMode]) }
         function onMutedChanged() { win.notify(backend.muted ? qsTr("Clicks muted") : qsTr("Clicks on")) }
         function onGapChanged() {
             win.notify(backend.gapMute > 0 ? qsTr("Gap: %1 bars on, %2 off").arg(backend.gapPlay).arg(backend.gapMute)
@@ -807,34 +808,74 @@ ApplicationWindow {
                 readonly property string current: win.modeNames[backend.rampMode]
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: 6
-                spacing: 16 * win.textZoom
+                spacing: 18 * win.textZoom
                 opacity: win.chromeOpacity
 
+                // Each mode drawn as the tempo it makes over time: flat,
+                // a rising slope, a staircase. The name shows as it is
+                // chosen.
                 Repeater {
                     model: 3
-                    delegate: Label {
+                    delegate: Item {
+                        id: modeItem
                         required property int index
                         readonly property bool selected: backend.rampMode === index
-                        text: win.modeNames[index]
-                        color: theme.foreground
+                        implicitWidth: 24 * win.textZoom
+                        implicitHeight: 16 * win.textZoom
                         opacity: selected ? win.inkHigh : modeArea.containsMouse ? win.inkMid : win.inkLow
-                        font.pixelSize: win.textM
-                        font.weight: selected ? Font.DemiBold : Font.Normal
                         Accessible.role: Accessible.RadioButton
                         Accessible.checked: selected
-                        Accessible.name: text
+                        Accessible.name: win.modeNames[index]
+                        Canvas {
+                            id: modeIcon
+                            anchors.fill: parent
+                            readonly property color ink: theme.foreground
+                            readonly property real weight: (modeItem.selected ? 1.8 : 1.4) * win.textZoom
+                            onInkChanged: requestPaint()
+                            onWeightChanged: requestPaint()
+                            onWidthChanged: requestPaint()
+                            onHeightChanged: requestPaint()
+                            onPaint: {
+                                const context = getContext("2d")
+                                context.reset()
+                                const inset = weight
+                                const left = inset, right = width - inset, top = inset + 1, bottom = height - inset - 1
+                                context.strokeStyle = ink
+                                context.lineWidth = weight
+                                context.lineCap = "round"
+                                context.lineJoin = "round"
+                                context.beginPath()
+                                if (modeItem.index === 0) {
+                                    context.moveTo(left, (top + bottom) / 2)
+                                    context.lineTo(right, (top + bottom) / 2)
+                                } else if (modeItem.index === 1) {
+                                    context.moveTo(left, bottom)
+                                    context.lineTo(right, top)
+                                } else {
+                                    const steps = 3
+                                    const run = (right - left) / steps, lift = (bottom - top) / (steps - 1)
+                                    context.moveTo(left, bottom)
+                                    for (let i = 0; i < steps; ++i) {
+                                        const y = bottom - i * lift
+                                        context.lineTo(left + (i + 1) * run, y)
+                                        if (i < steps - 1)
+                                            context.lineTo(left + (i + 1) * run, y - lift)
+                                    }
+                                }
+                                context.stroke()
+                            }
+                        }
                         MouseArea {
                             id: modeArea
                             anchors.fill: parent
-                            anchors.margins: -4
+                            anchors.margins: -6
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: backend.setRampMode(index)
+                            onClicked: backend.setRampMode(modeItem.index)
                         }
                     }
                 }
             }
-
 
             Item { Layout.preferredHeight: 4 }
 

@@ -4,7 +4,7 @@ Practice metronome with smooth tempo ramps for Omarchy.
 
 ![Tempo](docs/screenshot.png)
 
-Choose **Constant** to hold the start tempo, **Gradual** to move smoothly toward the end tempo, or **Stepwise** to change by increments. Gradual and Stepwise modes can use bars or time (for example, every 5 seconds). Press **G** for a glassy translucent window.
+Choose **Constant** to hold the start tempo, **Gradual** to move smoothly toward the end tempo, or **Stepwise** to change by increments; under the ramp, each mode is drawn as the tempo it makes (flat, a slope, a staircase), and its name shows as you choose it. Gradual and Stepwise modes can use bars or time (for example, every 5 seconds). Press **G** for a glassy translucent window.
 
 ## The window
 

@@ -844,6 +844,8 @@ private slots:
         QTest::keyClick(window, Qt::Key_R);
         QCOMPARE(backend.rampMode(), int(Backend::Continuous));
         QCOMPARE(mode->property("current").toString(), QString("Gradual"));
+        // Drawn as icons, the mode says its name as it is chosen.
+        QCOMPARE(item(window->contentItem(), "toast")->property("text").toString(), QString("Gradual"));
         QTest::keyClick(window, '.');
         QCOMPARE(backend.rampBars(), 17);
         auto *remaining = item(window->contentItem(), "rampRemaining");
