@@ -366,23 +366,32 @@ Item {
             context.strokeStyle = fg
             context.stroke()
             // The bubbles, carried round and squashed with the body:
-            // each a thin ring with a fleck of light on its upper left.
+            // each a fine, clear rim, and a fleck of light on its upper
+            // left, where the light comes from however it has turned.
             const m = jelly.stretch(c)
             context.save()
-            // Set whole, in the canvas's own coordinates.
             context.setTransform(m[0], m[1], m[2], m[3], c.x - x, c.y - y)
+            context.globalAlpha = 0.4
+            context.lineWidth = 0.7 * z
+            context.strokeStyle = fg
             for (const bubble of jelly.bubbles) {
-                context.globalAlpha = 0.55
-                context.lineWidth = 1 * z
-                context.strokeStyle = fg
                 context.beginPath()
                 context.arc(bubble.x * r, bubble.y * r, bubble.r * r, 0, 2 * Math.PI)
                 context.stroke()
-                context.globalAlpha = 0.12
-                context.fillStyle = fg
-                context.fill()
             }
             context.restore()
+            // Light in any theme, as for the shine below.
+            const fleck = scene.light ? scene.background : fg
+            const size = Math.sqrt(Math.max(0, m[0] * m[3] - m[1] * m[2]))
+            context.globalAlpha = scene.light ? 0.95 : 0.8
+            context.fillStyle = fleck
+            for (const bubble of jelly.bubbles) {
+                const bx = bubble.x * r, by = bubble.y * r, br = bubble.r * r * size
+                context.beginPath()
+                context.arc(c.x + m[0] * bx + m[2] * by - 0.4 * br, c.y + m[1] * bx + m[3] * by - 0.4 * br,
+                            Math.max(0.5 * z, 0.3 * br), 0, 2 * Math.PI)
+                context.fill()
+            }
             // The shine: a soft highlight near the top, squashed and
             // stretched with the body.
             context.save()
