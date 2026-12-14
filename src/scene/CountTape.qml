@@ -13,8 +13,8 @@
 //
 // Messy, the numbers come in jumbled, each tilted, sized and nudged off
 // the line its own way; they straighten up in the last beats before the
-// line, cross it in order, and once played quickly shrink and fade as if
-// falling away into the distance.
+// line, cross it in order, and once played go over the playhead as over
+// the edge of a cliff, falling and tumbling away into nothing.
 //
 // The tape follows the same steered timeline as the Polygon, so each
 // number meets the line on its click however the tempo changes.
@@ -66,19 +66,22 @@ Item {
         const v = Math.sin(id * 12.9898 + purpose * 78.233) * 43758.5453
         return v - Math.floor(v)
     }
-    // How tidy a number is, d beats ahead of the playhead: jumbled two
+    // How tidy a number is, d beats ahead of the playhead: jumbled three
     // beats ahead and beyond, and straightening up as it comes in, to be
-    // in line half a beat before it crosses.
+    // in line a beat before it crosses.
     function tidiness(d) {
         if (!messy)
             return 1
-        const t = Math.max(0, Math.min(1, (2 - d) / 1.5))
+        const t = Math.max(0, Math.min(1, (3 - d) / 2))
         return t * t * (3 - 2 * t)
     }
-    // How far into the distance a played number has fallen, in beats
-    // since it crossed the line, and how big that leaves it.
-    function fallen(d) { return messy && d < 0 ? -d : 0 }
-    function depth(d) { return 1 / (1 + 1.6 * fallen(d)) }
+    // The playhead is the edge of a cliff: a played number goes over it,
+    // keeping its pace across, and falls, faster and faster, tumbling,
+    // fading into nothing on the way down. How long it has been falling,
+    // in seconds, and how far it has dropped.
+    readonly property real gravity: 2000 * zoom
+    function falling(d) { return messy && d < 0 ? -d * scene.beatMs / 1000 : 0 }
+    function dropped(d) { const t = falling(d); return gravity * t * t / 2 }
     function inside(along) {
         const off = Math.abs(along - position) * spacing
         return Math.max(0, Math.min(1, (width / 2 - off) / (width * 0.2)))
@@ -127,15 +130,18 @@ Item {
             // leaves it.
             readonly property real ahead: along - counter.position
             readonly property real tidy: counter.tidiness(ahead)
-            readonly property real depth: counter.depth(ahead)
             readonly property real mess: 1 - tidy
+            readonly property real drop: counter.dropped(ahead)
             x: counter.playheadX + ahead * counter.spacing
                + mess * (counter.chance(along, 3) - 0.5) * 0.9 * counter.spacing
-            y: counter.middleY + mess * (counter.chance(along, 4) - 0.5) * 0.9 * counter.band
+            y: counter.middleY + mess * (counter.chance(along, 4) - 0.5) * 0.9 * counter.band + drop
+            // Tumbling as it falls, one way or the other, some faster.
             rotation: mess * (counter.chance(along, 1) - 0.5) * 120
-            scale: depth * (1 + mess * (counter.chance(along, 2) - 0.45))
-            // A played number fades as it falls, gone a beat and a half on.
-            opacity: counter.inside(along) * Math.max(0, 1 - counter.fallen(ahead) / 1.5)
+                      + (counter.chance(along, 5) < 0.5 ? -1 : 1) * (200 + 300 * counter.chance(along, 6)) * counter.falling(ahead)
+            scale: 1 + mess * (counter.chance(along, 2) - 0.45)
+            // Fading into nothing as it falls, gone by the bottom of the
+            // window.
+            opacity: counter.inside(along) * Math.max(0, 1 - drop / Math.max(1, counter.height - counter.middleY))
             visible: opacity > 0
 
             // The number, outlined only; as its click sounds it fills,

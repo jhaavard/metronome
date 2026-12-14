@@ -1,8 +1,9 @@
 // Jumble: the count's tape, but messy. The numbers come in from the right
 // jumbled, each tilted, sized and nudged off the line its own way; in the
 // last beats before the playhead they straighten up and fall into line,
-// cross it in order as their clicks sound, and then quickly shrink and
-// fade as if falling away into the distance (CountTape.qml).
+// cross it in order as their clicks sound, and then go over it as over
+// the edge of a cliff, falling and tumbling away into nothing
+// (CountTape.qml).
 
 import QtQuick
 import Tempo
