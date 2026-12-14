@@ -12,8 +12,8 @@
 // with 1 on the line.
 //
 // Messy, the numbers come in jumbled, each tilted, sized and nudged off
-// the line its own way; they straighten up through the bar before the one
-// ahead, cross the line in order, and once played shrink and fade as if
+// the line its own way; they straighten up in the last beats before the
+// line, cross it in order, and once played quickly shrink and fade as if
 // falling away into the distance.
 //
 // The tape follows the same steered timeline as the Polygon, so each
@@ -67,18 +67,18 @@ Item {
         return v - Math.floor(v)
     }
     // How tidy a number is, d beats ahead of the playhead: jumbled two
-    // bars ahead and beyond, straightening through the bar before the
-    // one ahead, and in line for the bar about to play.
+    // beats ahead and beyond, and straightening up as it comes in, to be
+    // in line half a beat before it crosses.
     function tidiness(d) {
         if (!messy)
             return 1
-        const t = Math.max(0, Math.min(1, (2 * beats - d) / beats))
+        const t = Math.max(0, Math.min(1, (2 - d) / 1.5))
         return t * t * (3 - 2 * t)
     }
     // How far into the distance a played number has fallen, in beats
     // since it crossed the line, and how big that leaves it.
     function fallen(d) { return messy && d < 0 ? -d : 0 }
-    function depth(d) { return 1 / (1 + 0.45 * fallen(d)) }
+    function depth(d) { return 1 / (1 + 1.6 * fallen(d)) }
     function inside(along) {
         const off = Math.abs(along - position) * spacing
         return Math.max(0, Math.min(1, (width / 2 - off) / (width * 0.2)))
@@ -134,8 +134,8 @@ Item {
             y: counter.middleY + mess * (counter.chance(along, 4) - 0.5) * 0.9 * counter.band
             rotation: mess * (counter.chance(along, 1) - 0.5) * 120
             scale: depth * (1 + mess * (counter.chance(along, 2) - 0.45))
-            // A played number fades as it falls, over a bar and a half.
-            opacity: counter.inside(along) * Math.max(0, 1 - counter.fallen(ahead) / Math.max(3, 1.5 * counter.beats))
+            // A played number fades as it falls, gone a beat and a half on.
+            opacity: counter.inside(along) * Math.max(0, 1 - counter.fallen(ahead) / 1.5)
             visible: opacity > 0
 
             // The number, outlined only; as its click sounds it fills,
