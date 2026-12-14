@@ -811,18 +811,18 @@ ApplicationWindow {
                 spacing: 18 * win.textZoom
                 opacity: win.chromeOpacity
 
-                // Each mode drawn as the tempo it makes over time: flat,
-                // a rising slope, a staircase. The name shows as it is
-                // chosen.
+                // Each mode drawn as the tempo it makes over time, a small
+                // solid chart on a shared floor: a level block, a rising
+                // wedge, a stair. The name shows as it is chosen.
                 Repeater {
                     model: 3
                     delegate: Item {
                         id: modeItem
                         required property int index
                         readonly property bool selected: backend.rampMode === index
-                        implicitWidth: 24 * win.textZoom
-                        implicitHeight: 16 * win.textZoom
-                        opacity: selected ? win.inkHigh : modeArea.containsMouse ? win.inkMid : win.inkLow
+                        implicitWidth: Math.round(22 * win.textZoom)
+                        implicitHeight: Math.round(14 * win.textZoom)
+                        opacity: selected ? win.inkHigh : modeArea.containsMouse ? win.inkMid : 0.3
                         Accessible.role: Accessible.RadioButton
                         Accessible.checked: selected
                         Accessible.name: win.modeNames[index]
@@ -830,39 +830,34 @@ ApplicationWindow {
                             id: modeIcon
                             anchors.fill: parent
                             readonly property color ink: theme.foreground
-                            readonly property real weight: (modeItem.selected ? 1.8 : 1.4) * win.textZoom
                             onInkChanged: requestPaint()
-                            onWeightChanged: requestPaint()
                             onWidthChanged: requestPaint()
                             onHeightChanged: requestPaint()
                             onPaint: {
                                 const context = getContext("2d")
                                 context.reset()
-                                const inset = weight
-                                const left = inset, right = width - inset, top = inset + 1, bottom = height - inset - 1
-                                context.strokeStyle = ink
-                                context.lineWidth = weight
-                                context.lineCap = "round"
-                                context.lineJoin = "round"
+                                // On whole pixels, so the edges are crisp.
+                                const w = Math.round(width), h = Math.round(height)
+                                const level = share => Math.round(h * (1 - share))
+                                context.fillStyle = ink
                                 context.beginPath()
+                                context.moveTo(0, h)
                                 if (modeItem.index === 0) {
-                                    context.moveTo(left, (top + bottom) / 2)
-                                    context.lineTo(right, (top + bottom) / 2)
+                                    context.lineTo(0, level(0.5))
+                                    context.lineTo(w, level(0.5))
                                 } else if (modeItem.index === 1) {
-                                    context.moveTo(left, bottom)
-                                    context.lineTo(right, top)
+                                    context.lineTo(0, level(0.14))
+                                    context.lineTo(w, 0)
                                 } else {
-                                    const steps = 3
-                                    const run = (right - left) / steps, lift = (bottom - top) / (steps - 1)
-                                    context.moveTo(left, bottom)
-                                    for (let i = 0; i < steps; ++i) {
-                                        const y = bottom - i * lift
-                                        context.lineTo(left + (i + 1) * run, y)
-                                        if (i < steps - 1)
-                                            context.lineTo(left + (i + 1) * run, y - lift)
+                                    // One solid stair, three treads.
+                                    for (let i = 0; i < 3; ++i) {
+                                        context.lineTo(Math.round(i * w / 3), level((i + 1) / 3))
+                                        context.lineTo(Math.round((i + 1) * w / 3), level((i + 1) / 3))
                                     }
                                 }
-                                context.stroke()
+                                context.lineTo(w, h)
+                                context.closePath()
+                                context.fill()
                             }
                         }
                         MouseArea {
