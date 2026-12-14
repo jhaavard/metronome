@@ -282,8 +282,7 @@ Item {
         running: scene.playing || jelly.moving
         onAdvanced: ms => {
             jelly.step(ms / 1000 * jelly.pace)
-            jelly.middleX = jelly.centre().x
-            body.requestPaint()
+            jelly.draw()
         }
     }
     NumberAnimation {
@@ -293,147 +292,21 @@ Item {
         easing.type: Easing.OutCubic
     }
 
-    // How the body is turned and stretched from its round rest shape,
-    // as the linear map that best carries the rest shape onto the
-    // points about their middle: [a, b, c, d] for x' = a x + c y,
-    // y' = b x + d y. For a ring of points the best fit is simple.
-    function stretch(c) {
-        let a = 0, b = 0, cc = 0, d = 0
-        for (let i = 0; i < count; ++i) {
-            const px = xs[i] - c.x, py = ys[i] - c.y
-            a += px * shape[i].x
-            b += py * shape[i].x
-            cc += px * shape[i].y
-            d += py * shape[i].y
-        }
-        const k = 2 / (count * radius * radius)
-        return [a * k, b * k, cc * k, d * k]
-    }
-    // The air bubbles caught in the gel, where they sit and how big
-    // they are as shares of the radius, at rest.
-    readonly property var bubbles: [{ x: 0.38, y: 0.22, r: 0.13 }, { x: -0.12, y: 0.5, r: 0.08 },
-                                    { x: 0.5, y: -0.12, r: 0.06 }]
-
-    // Where the blob's middle is across the window, to move the
-    // canvas with it.
-    property real middleX: width / 2
-
-    // Only as big as the blob needs, from the top of its highest hop
-    // to its shadow on the floor, and moved along with it: a canvas
-    // the size of the window took most of the time to clear and send
-    // to the screen each frame.
-    Canvas {
+    // The blob, drawn by the graphics card (jellybody.h) from the points
+    // handed to it each frame.
+    JellyBody {
         id: body
-        x: Math.round(jelly.middleX - width / 2)
-        y: Math.round(jelly.floorY + 6 * scene.zoom - height)
-        width: Math.ceil(5 * jelly.radius)
-        height: Math.ceil(jelly.rise + 4 * jelly.radius + 6 * scene.zoom)
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
-        onPaint: {
-            const context = getContext("2d")
-            context.setTransform(1, 0, 0, 1, 0, 0)
-            context.globalAlpha = 1
-            context.clearRect(0, 0, width, height)
-            const n = jelly.count, xs = jelly.xs, ys = jelly.ys
-            if (xs.length !== n)
-                return
-            // Drawn in the view's coordinates.
-            context.setTransform(1, 0, 0, 1, -x, -y)
-            const z = scene.zoom, fg = scene.foreground
-            const c = jelly.centre()
-            const r = jelly.radius
-            // How wide and tall it is now, for the shadow and the shine.
-            let left = xs[0], right = xs[0], top = ys[0], bottom = ys[0]
-            for (let i = 1; i < n; ++i) {
-                left = Math.min(left, xs[i])
-                right = Math.max(right, xs[i])
-                top = Math.min(top, ys[i])
-                bottom = Math.max(bottom, ys[i])
-            }
-            const wide = (right - left) / 2, tall = (bottom - top) / 2
-            // A shadow under it, smaller and fainter the higher it is,
-            // and spreading as it squashes.
-            const up = Math.max(0, Math.min(1, (jelly.floorY - r - c.y) / jelly.rise))
-            context.globalAlpha = 0.14 * (1 - 0.7 * up)
-            context.fillStyle = fg
-            context.beginPath()
-            const sw = wide * (1.1 - 0.5 * up), sh = 2.2 * z
-            context.ellipse(c.x - sw, jelly.floorY + 2 * z - sh, 2 * sw, 2 * sh)
-            context.fill()
-            // The body, smooth through the midpoints between points.
-            context.beginPath()
-            const mid = i => ({ x: (xs[i] + xs[(i + 1) % n]) / 2, y: (ys[i] + ys[(i + 1) % n]) / 2 })
-            const start = mid(n - 1)
-            context.moveTo(start.x, start.y)
-            for (let i = 0; i < n; ++i) {
-                const m = mid(i)
-                context.quadraticCurveTo(xs[i], ys[i], m.x, m.y)
-            }
-            context.closePath()
-            // Lit from above on the left: the gel glows a little
-            // where the light comes through, and darkens away from it.
-            const lightX = c.x - 0.35 * wide, lightY = c.y - 0.45 * tall
-            const glow = context.createRadialGradient(lightX, lightY, 0, lightX, lightY, 2 * Math.max(wide, tall))
-            glow.addColorStop(0, Qt.rgba(fg.r, fg.g, fg.b, 0.22))
-            glow.addColorStop(1, Qt.rgba(fg.r, fg.g, fg.b, 0.04))
-            context.globalAlpha = 1
-            context.fillStyle = glow
-            context.fill()
-            context.globalAlpha = 0.85
-            context.lineWidth = 1.4 * z
-            context.strokeStyle = fg
-            context.stroke()
-            // The bubbles, carried round and squashed with the body:
-            // each a fine, clear rim, and a fleck of light on its upper
-            // left, where the light comes from however it has turned.
-            const m = jelly.stretch(c)
-            context.save()
-            context.setTransform(m[0], m[1], m[2], m[3], c.x - x, c.y - y)
-            context.globalAlpha = 0.4
-            context.lineWidth = 0.7 * z
-            context.strokeStyle = fg
-            for (const bubble of jelly.bubbles) {
-                context.beginPath()
-                context.arc(bubble.x * r, bubble.y * r, bubble.r * r, 0, 2 * Math.PI)
-                context.stroke()
-            }
-            context.restore()
-            // Light in any theme, as for the shine below.
-            const fleck = scene.light ? scene.background : fg
-            const size = Math.sqrt(Math.max(0, m[0] * m[3] - m[1] * m[2]))
-            context.globalAlpha = scene.light ? 0.95 : 0.8
-            context.fillStyle = fleck
-            for (const bubble of jelly.bubbles) {
-                const bx = bubble.x * r, by = bubble.y * r, br = bubble.r * r * size
-                context.beginPath()
-                context.arc(c.x + m[0] * bx + m[2] * by - 0.4 * br, c.y + m[1] * bx + m[3] * by - 0.4 * br,
-                            Math.max(0.5 * z, 0.3 * br), 0, 2 * Math.PI)
-                context.fill()
-            }
-            // The shine: a soft highlight near the top, squashed and
-            // stretched with the body.
-            context.save()
-            context.translate(c.x - 0.38 * wide, c.y - 0.5 * tall)
-            context.scale(0.36 * wide, 0.22 * tall)
-            // Light in any theme: the text colour is light on a dark
-            // theme, and on a light one the background is.
-            const light = scene.light ? scene.background : fg
-            const shine = context.createRadialGradient(0, 0, 0, 0, 0, 1)
-            shine.addColorStop(0, Qt.rgba(light.r, light.g, light.b, scene.light ? 0.9 : 0.5))
-            shine.addColorStop(1, Qt.rgba(light.r, light.g, light.b, 0))
-            context.fillStyle = shine
-            context.globalAlpha = 1
-            context.beginPath()
-            context.arc(0, 0, 1, 0, 2 * Math.PI)
-            context.fill()
-            context.restore()
-            if (jelly.flash > 0.02 && jelly.accentFlash) {
-                context.globalAlpha = jelly.flash
-                context.strokeStyle = scene.accent
-                context.lineWidth = 2 * z
-                context.stroke()
-            }
-        }
+        anchors.fill: parent
+        radius: jelly.radius
+        floorY: jelly.floorY
+        rise: jelly.rise
+        zoom: scene.zoom
+        color: scene.foreground
+        accent: scene.accent
+        background: scene.background
+        light: scene.light
+        flash: jelly.flash
+        accentFlash: jelly.accentFlash
     }
+    function draw() { body.setPoints(xs, ys) }
 }
