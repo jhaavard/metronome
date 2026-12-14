@@ -903,8 +903,9 @@ private slots:
             QTest::keyClick(window, Qt::Key_V);
             const QString name = views.value((views.indexOf(first) + i) % views.size());
             QCOMPARE(backend.view(), name);
-            QCOMPARE(toast->property("text").toString(), name);
-            QTRY_VERIFY(loader->property("item").value<QObject *>());
+            // The old view dips out, and the new one is named as it comes in.
+            QTRY_COMPARE(toast->property("text").toString(), name);
+            QTRY_COMPARE(loader->property("opacity").toDouble(), loader->property("shown").toDouble());
             backend.togglePlay();
             QTest::qWait(400);
             backend.stop();

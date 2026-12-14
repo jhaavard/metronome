@@ -528,9 +528,19 @@ ApplicationWindow {
                 id: view
                 objectName: "viewLoader"
                 anchors.fill: parent
-                opacity: 0.32
+                readonly property real shown: 0.32
+                opacity: shown
                 // Says the view's name once it has loaded, when V chose it.
                 property bool announce: false
+                // A new view dips in: the old one fades out, the new one
+                // loads unseen and fades in. Chosen again meanwhile, it goes
+                // on from where it is to the last one chosen.
+                SequentialAnimation {
+                    id: dip
+                    NumberAnimation { target: view; property: "opacity"; to: 0; duration: 150; easing.type: Easing.InQuad }
+                    ScriptAction { script: view.load() }
+                    NumberAnimation { target: view; property: "opacity"; to: view.shown; duration: 250; easing.type: Easing.OutQuad }
+                }
                 function load() {
                     setSource("qrc:/views/" + backend.view + ".qml", { scene: scene })
                 }
@@ -544,7 +554,7 @@ ApplicationWindow {
                     target: backend
                     function onViewChanged() {
                         view.announce = true
-                        view.load()
+                        dip.restart()
                     }
                 }
             }
