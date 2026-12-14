@@ -676,7 +676,10 @@ ApplicationWindow {
                 Layout.preferredWidth: 250 * win.textZoom
                 Layout.fillWidth: false
                 spacing: 2
+                // Faded in and out as a mode with a ramp is chosen or left;
+                // its room is kept either way, so nothing moves.
                 opacity: backend.rampMode === 0 ? 0 : 1
+                Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.InOutQuad } }
 
                 RowLayout {
                     Layout.fillWidth: true
