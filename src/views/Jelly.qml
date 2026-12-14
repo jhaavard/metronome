@@ -101,13 +101,26 @@ Item {
     onRadiusChanged: if (xs.length) build(centre().x)
     onFloorYChanged: if (xs.length) build(centre().x)
 
-    // Throws the blob to land at x one beat from now.
-    function hop(x) {
+    // The longest a hop is in the air: on a longer beat the blob waits
+    // on the floor, settling, and springs off in time to land on the
+    // click, rather than drifting through the whole beat as if on the
+    // moon.
+    readonly property real longestHop: 0.8
+    // A hop waiting to spring off: where to, how long it is in the air,
+    // and the time until it springs.
+    property var waiting: null
+    // How much firmer the gel is than at a steady tempo: more, the
+    // faster the hops come, so it has time to come back between them.
+    property real firm: 1
+
+    // Throws the blob to land at x in seconds from now.
+    function hop(x, seconds) {
         hopped = true
-        const seconds = scene.beatMs / 1000
+        waiting = null
+        firm = Math.max(1, Math.min(2.5, 0.5 / seconds))
         const c = centre()
         const restY = floorY - radius
-        // As high as a steady gravity throws it in a beat: the band
+        // As high as a steady gravity throws it in that time: the band
         // at a slow tempo, lower when fast. Gravity is then set to
         // bring it down on time.
         // No two hops quite alike: each a little higher or lower, and
@@ -124,8 +137,8 @@ Item {
             const wobbleX = (xs[i] - oldXs[i]) - (c.x - was.x)
             const wobbleY = (ys[i] - oldYs[i]) - (c.y - was.y)
             const turnX = -spin * (ys[i] - c.y), turnY = spin * (xs[i] - c.x)
-            oldXs[i] = xs[i] - (vx + turnX) * tick - 0.78 * wobbleX
-            oldYs[i] = ys[i] - (vy + turnY) * tick - 0.78 * wobbleY
+            oldXs[i] = xs[i] - (vx + turnX) * tick - 0.78 / firm * wobbleX
+            oldYs[i] = ys[i] - (vy + turnY) * tick - 0.78 / firm * wobbleY
         }
         moving = true
     }
@@ -153,6 +166,7 @@ Item {
         // properties, or making arrays, in the loops is slow.
         const n = count, xs = jelly.xs, ys = jelly.ys, oldXs = jelly.oldXs, oldYs = jelly.oldYs
         const shape = jelly.shape, floor = floorY, fall = gravity * dt * dt, whole = area
+        const hold = 0.006 * firm * firm, slide = 1 - 0.6 / firm
         const rest = 2 * radius * Math.sin(Math.PI / n)
         const nx = new Float64Array(n), ny = new Float64Array(n)
         const sx = new Float64Array(n), sy = new Float64Array(n)
@@ -185,8 +199,8 @@ Item {
                 for (let i = 0; i < n; ++i) {
                     const gx = cx + shape[i].x * cos - shape[i].y * sin
                     const gy = cy + shape[i].x * sin + shape[i].y * cos
-                    xs[i] += (gx - xs[i]) * 0.006
-                    ys[i] += (gy - ys[i]) * 0.006
+                    xs[i] += (gx - xs[i]) * hold
+                    ys[i] += (gy - ys[i]) * hold
                 }
                 // Its area: jelly can't be squeezed, so where it is
                 // pressed in, the skin is pushed out square to
@@ -238,7 +252,7 @@ Item {
                     if (ys[i] > floor) {
                         ys[i] = floor
                         oldYs[i] = floor
-                        oldXs[i] = xs[i] - (xs[i] - oldXs[i]) * 0.4
+                        oldXs[i] = xs[i] - (xs[i] - oldXs[i]) * slide
                     }
                 }
             }
@@ -257,16 +271,32 @@ Item {
             jelly.accentFlash = (scene.accents >> beat) & 1
             if (jelly.accentFlash && count > 1)
                 flashAnimation.restart()
-            jelly.hop(jelly.placeX((beat + 1) % jelly.beats))
+            const to = jelly.placeX((beat + 1) % jelly.beats)
+            const seconds = scene.beatMs / 1000
+            if (seconds <= jelly.longestHop)
+                jelly.hop(to, seconds)
+            else
+                jelly.waiting = { x: to, air: jelly.longestHop, wait: seconds - jelly.longestHop }
         }
     }
     Connections {
         target: scene
-        function onPlayingChanged() { jelly.moving = true }
+        function onPlayingChanged() {
+            // Stopped, a hop waiting to spring off doesn't.
+            jelly.waiting = null
+            jelly.moving = true
+        }
     }
     Clock {
         running: scene.playing || jelly.moving
         onAdvanced: ms => {
+            const w = jelly.waiting
+            if (w) {
+                w.wait -= ms / 1000
+                // Springing off late, it is in the air the less.
+                if (w.wait <= 0)
+                    jelly.hop(w.x, Math.max(0.05, w.air + w.wait))
+            }
             jelly.step(ms / 1000)
             jelly.middleX = jelly.centre().x
             body.requestPaint()
