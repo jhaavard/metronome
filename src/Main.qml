@@ -322,9 +322,9 @@ ApplicationWindow {
                 draw: context => {
                     context.beginPath()
                     for (let i = 0; i < 16; ++i) {
-                        const a = (i - 0.5) * Math.PI / 8
-                        const b = (i + 0.5) * Math.PI / 8
-                        const r = i % 2 === 0 ? 8.5 : 6.4
+                        const a = (i - 0.35) * Math.PI / 8
+                        const b = (i + 0.35) * Math.PI / 8
+                        const r = i % 2 === 0 ? 8.3 : 6.9
                         if (i === 0)
                             context.moveTo(11 + r * Math.cos(a), 11 + r * Math.sin(a))
                         else
@@ -334,7 +334,7 @@ ApplicationWindow {
                     context.closePath()
                     context.stroke()
                     context.beginPath()
-                    context.arc(11, 11, 2.6, 0, 2 * Math.PI)
+                    context.arc(11, 11, 2.4, 0, 2 * Math.PI)
                     context.stroke()
                 }
                 onActivated: win.togglePopup(settingsPanel)
@@ -353,7 +353,7 @@ ApplicationWindow {
                     context.lineTo(11, 12.6)
                     context.stroke()
                     context.beginPath()
-                    context.arc(11, 15.4, 0.9, 0, 2 * Math.PI)
+                    context.arc(11, 15.4, 0.7, 0, 2 * Math.PI)
                     context.fill()
                 }
                 onActivated: win.togglePopup(help)

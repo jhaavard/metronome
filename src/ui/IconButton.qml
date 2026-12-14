@@ -21,7 +21,7 @@ Item {
         draw: context => {
             context.strokeStyle = theme.foreground
             context.fillStyle = theme.foreground
-            context.lineWidth = 1.6
+            context.lineWidth = 1.1
             context.lineJoin = "round"
             context.lineCap = "round"
             button.draw(context)
