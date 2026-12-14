@@ -17,6 +17,11 @@
 // forth), pass it in order, and once played float off to the left, each
 // on a smooth curve of its own, fading away.
 //
+// Woven, the numbers and dots ride three wavy strands that cross over and
+// under each other like a braid, each piece on the strand after the one
+// before it. The strands close in as the pieces come to the middle, meet
+// in a line there, and weave apart again in the same way after it.
+//
 // The tape follows the same steered timeline as the Polygon, so each
 // number reaches the middle on its click however the tempo changes.
 
@@ -29,6 +34,10 @@ Item {
     // for the bar ahead, and fall away into the distance once played.
     required property Scene scene
     property bool messy: false
+    // Or whether the numbers and dots come in on three strands woven
+    // round each other, meeting in a line at the middle and weaving
+    // apart again after it.
+    property bool woven: false
     readonly property real zoom: scene.zoom
     readonly property int beats: Math.max(1, scene.beatsPerBar)
     readonly property int clicks: Math.max(1, scene.subdivision)
@@ -75,6 +84,15 @@ Item {
     readonly property real ready: 4.5 / clicks
     function approach(d) {
         return Math.max(0, Math.min(1, (ready + 2 - d) / 2))
+    }
+    // How far apart the strands are, d beats from the middle, from 0 at
+    // the middle, where they meet in a line, to 1 three beats off and
+    // beyond, either side.
+    function weaving(d) {
+        if (!woven)
+            return 0
+        const t = Math.min(1, Math.abs(d) / 3)
+        return t * t * (3 - 2 * t)
     }
     // Once played, how far a piece has floated off, in beats since it
     // passed the middle.
