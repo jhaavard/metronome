@@ -106,14 +106,16 @@ Item {
     // hop, squash and wobble are the same at every tempo, as at 80 BPM,
     // played faster or slower. A beat on its clock is always this long,
     // in seconds, and its clock runs at this many of its seconds to one
-    // of ours.
+    // of ours: set as it springs off, for the beat it is crossing, so a
+    // hop in the air lands on its click even as the tempo changes.
     readonly property real beatTime: 0.75
-    readonly property real pace: beatTime * 1000 / scene.beatMs
+    property real pace: 1
 
     // Throws the blob to land at x a beat from now: in seconds of its
     // own clock.
     function hop(x, seconds) {
         hopped = true
+        pace = beatTime * 1000 / scene.beatMs
         const c = centre()
         const restY = floorY - radius
         // As high as a steady gravity throws it in that time, within
