@@ -1944,11 +1944,22 @@ ApplicationWindow {
                 moving = true
             }
             Component.onCompleted: build(width / 2)
+            // Kept in the middle as the window gets its size, until it first
+            // hops; and brought back there if the window shrinks past it.
+            property bool hopped: false
+            onWidthChanged: {
+                if (xs.length) {
+                    const x = centre().x
+                    if (!hopped || x < radius || x > width - radius)
+                        build(width / 2)
+                }
+            }
             onRadiusChanged: if (xs.length) build(centre().x)
             onFloorYChanged: if (xs.length) build(centre().x)
 
             // Throws the blob to land at x one beat from now.
             function hop(x) {
+                hopped = true
                 const seconds = beatVisualization.beatMs / 1000
                 const c = centre()
                 const restY = floorY - radius
@@ -2194,9 +2205,12 @@ ApplicationWindow {
                     context.save()
                     context.translate(c.x - 0.38 * wide, c.y - 0.5 * tall)
                     context.scale(0.36 * wide, 0.22 * tall)
+                    // Light in any theme: the text colour is light on a dark
+                    // theme, and on a light one the background is.
+                    const light = theme.light ? theme.background : fg
                     const shine = context.createRadialGradient(0, 0, 0, 0, 0, 1)
-                    shine.addColorStop(0, Qt.rgba(fg.r, fg.g, fg.b, 0.5))
-                    shine.addColorStop(1, Qt.rgba(fg.r, fg.g, fg.b, 0))
+                    shine.addColorStop(0, Qt.rgba(light.r, light.g, light.b, theme.light ? 0.9 : 0.5))
+                    shine.addColorStop(1, Qt.rgba(light.r, light.g, light.b, 0))
                     context.fillStyle = shine
                     context.globalAlpha = 1
                     context.beginPath()
