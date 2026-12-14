@@ -50,6 +50,8 @@ Your settings are kept between runs, and presets also keep the accents, clicks p
 
 ## Build
 
+It needs CMake and Qt 6 with Qt Declarative, Qt Multimedia and Qt Shader Tools (on Arch, `qt6-base qt6-declarative qt6-multimedia qt6-shadertools`); the shaders are compiled as it builds.
+
 ```bash
 bin/build
 bin/test
