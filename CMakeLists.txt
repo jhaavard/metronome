@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(tempo LANGUAGES CXX)
+project(tempo VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,7 +9,11 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 DBus Multimedia Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick QuickControls2 DBus Multimedia ShaderTools Test)
+qt_standard_project_setup(REQUIRES 6.5)
+# The QML in src/views and src/scene each get a qmldir, so files there see
+# each other's types.
+qt_policy(SET QTP0004 NEW)
 
 # Everything but main.cpp, shared by the app and the tests, so each source
 # compiles once and a new file in src/ needs no line here.
@@ -21,13 +25,37 @@ target_link_libraries(tempo_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus Qt6::Multimedia)
 target_compile_options(tempo_core PUBLIC -Wall -Wextra)
 
-add_executable(tempo src/main.cpp src/resources.qrc)
-target_link_libraries(tempo PRIVATE tempo_core)
+# The QML, as the Tempo module: the window and its parts (src/ui), the
+# views and the types they use, compiled as it builds and checked by `cmake --build build --target
+# all_qmllint`. A view added to src/views is found with no other change
+# (views.h). The C++ types marked QML_ELEMENT join it.
+file(GLOB tempo_views CONFIGURE_DEPENDS src/views/*.qml)
+file(GLOB tempo_scene CONFIGURE_DEPENDS src/scene/*.qml)
+file(GLOB tempo_ui CONFIGURE_DEPENDS src/ui/*.qml)
+foreach(file ${tempo_views} ${tempo_scene} ${tempo_ui})
+  file(RELATIVE_PATH alias ${CMAKE_SOURCE_DIR}/src ${file})
+  set_source_files_properties(${file} PROPERTIES QT_RESOURCE_ALIAS ${alias})
+endforeach()
+set_source_files_properties(src/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
+set_source_files_properties(src/ui/Style.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+qt_add_qml_module(tempo_core
+  URI Tempo
+  VERSION 1.0
+  OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/Tempo
+  QML_FILES src/Main.qml ${tempo_ui} ${tempo_scene} ${tempo_views})
 
-# The tests load the real Main.qml, so they carry the resources too.
+add_executable(tempo src/main.cpp src/resources.qrc)
+target_link_libraries(tempo PRIVATE tempo_core tempo_coreplugin)
+# Shaders are compiled at build time into the resources, as :/shaders/*.qsb.
+file(GLOB tempo_shaders CONFIGURE_DEPENDS src/shaders/*.frag)
+qt_add_shaders(tempo "tempo_shaders" PREFIX "/" BASE src FILES ${tempo_shaders})
+target_compile_definitions(tempo PRIVATE TEMPO_VERSION="${PROJECT_VERSION}")
+
+# The tests load the real window, so they carry the module and resources too.
 enable_testing()
 add_executable(tempo_tests tests/tempo_tests.cpp src/resources.qrc)
-target_link_libraries(tempo_tests PRIVATE tempo_core Qt6::Test)
+target_link_libraries(tempo_tests PRIVATE tempo_core tempo_coreplugin Qt6::Test)
+qt_add_shaders(tempo_tests "tempo_tests_shaders" PREFIX "/" BASE src FILES ${tempo_shaders})
 add_test(NAME tempo_tests COMMAND tempo_tests)
 set_tests_properties(tempo_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 

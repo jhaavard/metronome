@@ -1,4 +1,5 @@
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -9,13 +10,19 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest>
 
 #include "backend.h"
 #include "theme.h"
 #include "translator.h"
+#include "views.h"
+#include <QQmlEngineExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(TempoPlugin)
+#include "waterline.h"
 
 namespace {
 
@@ -72,7 +79,9 @@ QStringList placeholders(const QString &text) {
 // single quotes count. A text that isn't a literal can't be in a catalog.
 QMap<QString, bool> translatables(const QString &folder, QStringList *problems) {
     QMap<QString, bool> found;
-    for (const QFileInfo &info : QDir(folder).entryInfoList({"*.qml", "*.js", "*.cpp", "*.h"}, QDir::Files)) {
+    for (QDirIterator files(folder, {"*.qml", "*.js", "*.cpp", "*.h"}, QDir::Files, QDirIterator::Subdirectories);
+         files.hasNext();) {
+        const QFileInfo info(files.next());
         QFile file(info.filePath());
         if (!file.open(QIODevice::ReadOnly))
             continue;
@@ -173,7 +182,9 @@ class TempoTests : public QObject {
     }
 
 private slots:
-    void initTestCase() { QQuickStyle::setStyle("Material"); }
+    void initTestCase() {
+        QQuickStyle::setStyle("Material");
+    }
 
     void clampsBpm() {
         Backend backend(settingsFile());
@@ -329,58 +340,194 @@ private slots:
         QCOMPARE(backend.startBpm(), 60);
     }
 
-    void accentsToggleAndAreKept() {
+    // The Drops water stays calm under a minute of landings and frames of
+    // uneven length (uneven steps once fed it energy until it blew up), and
+    // settles once they stop.
+    void waterStaysBoundedAndSettles() {
+        WaterLine water;
+        water.setZoom(1.3);
+        water.setWidth(1400);
+        water.setHeight(40);
+        QRandomGenerator random(1);
+        const auto highest = [&] {
+            double most = 0;
+            for (int x = 0; x <= 1400; x += 2)
+                most = std::max(most, std::abs(water.levelAt(x)));
+            return most;
+        };
+        for (int frame = 0; frame < 3600; ++frame) {
+            if (frame % 11 == 0)
+                water.push(400 + random.bounded(600), 1.4);
+            if (frame % 3 == 0)
+                water.push(400 + random.bounded(600), 0.12);
+            water.flow((5 + random.bounded(30)) / 1000.0);
+            if (frame % 60 == 0) {
+                const double most = highest();
+                QVERIFY2(std::isfinite(most) && most < 40, qPrintable(QString::number(most)));
+            }
+        }
+        for (int frame = 0; frame < 60 * 30 && water.stirring(); ++frame)
+            water.flow(1.0 / 60);
+        QVERIFY(!water.stirring());
+        QVERIFY(highest() < 0.05);
+    }
+
+    // The views are the files in src/views, found as the app starts and
+    // gone through in alphabetical order; the Tunnel is the usual one.
+    void viewsAreFoundFromTheirFiles() {
+        const QStringList views = Views::names();
+        QVERIFY(views.size() >= 2);
+        QVERIFY(views.contains("Tunnel"));
+        QCOMPARE(Views::fallback(), QString("Tunnel"));
+        QStringList sorted = views;
+        std::sort(sorted.begin(), sorted.end(), [](const QString &a, const QString &b) {
+            return a.compare(b, Qt::CaseInsensitive) < 0;
+        });
+        QCOMPARE(views, sorted);
+        for (const QString &name : views)
+            QVERIFY(QFile::exists(":/qt/qml/Tempo/views/" + name + ".qml"));
+    }
+
+    // The view was once kept by its number, in a list that has since
+    // changed: a view still here is found by name, one gone falls back to
+    // the usual one, and so does a name that is no longer a view.
+    void anOldViewNumberCarriesOver() {
+        for (const auto &[number, view] : {std::pair{12, "Tunnel"}, std::pair{6, "Drops"}, std::pair{0, "Tunnel"},
+                                           std::pair{3, "Tunnel"}, std::pair{5, "Tunnel"}, std::pair{8, "Tunnel"}}) {
+            QFile::remove(settingsFile());
+            {
+                QSettings stored(settingsFile(), QSettings::IniFormat);
+                stored.setValue("current/visualization", number);
+            }
+            Backend backend(settingsFile());
+            QCOMPARE(backend.view(), QString(view));
+            backend.cycleView();
+            backend.cycleView();
+        }
+        QFile::remove(settingsFile());
+        {
+            QSettings stored(settingsFile(), QSettings::IniFormat);
+            stored.setValue("current/view", "Baton");
+        }
+        QCOMPARE(Backend(settingsFile()).view(), QString("Tunnel"));
+        {
+            Backend backend(settingsFile());
+            backend.cycleView();
+        }
+        // Now kept by name.
+        QSettings stored(settingsFile(), QSettings::IniFormat);
+        QVERIFY(stored.contains("current/view"));
+        QVERIFY(!stored.contains("current/visualization"));
+    }
+
+    void beatsCycleAndAreKept() {
         {
             Backend backend(settingsFile());
             QCOMPARE(backend.accents(), 1);
-            backend.toggleAccent(2);
-            backend.toggleAccent(0);
+            // Normal, accented, silent, normal again.
+            backend.cycleBeat(2);
+            QCOMPARE(backend.accents(), 0b101);
+            backend.cycleBeat(0);
             QCOMPARE(backend.accents(), 0b100);
+            QCOMPARE(backend.silentBeats(), 0b001);
+            backend.cycleBeat(1);
+            backend.cycleBeat(1);
+            backend.cycleBeat(1);
+            QCOMPARE(backend.silentBeats(), 0b001);
+            backend.cycleGap();
+            backend.cycleGap();
+            backend.toggleMute();
             backend.cycleSubdivision();
             QCOMPARE(backend.subdivision(), 2);
             backend.nudgeVolume(50);
             QCOMPARE(backend.volume(), 100);
-            backend.cycleSound();
-            QCOMPARE(backend.sound(), 1);
-            backend.cycleVisualization();
-            backend.cycleVisualization();
-            backend.toggleCountIn();
+            backend.cycleView();
+            backend.cycleView();
+            backend.nudgeVisualOffset(-15);
             backend.savePreset(0);
         }
         Backend backend(settingsFile());
         QCOMPARE(backend.accents(), 0b100);
         QCOMPARE(backend.subdivision(), 2);
         QCOMPARE(backend.volume(), 100);
-        QCOMPARE(backend.sound(), 1);
-        QCOMPARE(backend.visualization(), int(Backend::Ring));
-        QVERIFY(backend.countIn());
-        backend.toggleAccent(0);
+        // Two on from the Tunnel, the usual one.
+        const QStringList views = Views::names();
+        QCOMPARE(backend.view(), views.value((views.indexOf("Tunnel") + 2) % views.size()));
+        QCOMPARE(backend.visualOffset(), -15);
+        QCOMPARE(backend.silentBeats(), 0b001);
+        QCOMPARE(backend.gapPlay(), 2);
+        QCOMPARE(backend.gapMute(), 2);
+        QVERIFY(backend.muted());
+        backend.cycleBeat(0);
         backend.setSubdivision(1);
         backend.loadPreset(0);
         QCOMPARE(backend.accents(), 0b100);
         QCOMPARE(backend.subdivision(), 2);
     }
 
-    void countInIsABarBeforeTheRamp() {
+    void gapBarsAreSilent() {
         RampConfig config;
         config.startBpm = 60;
-        config.endBpm = 120;
-        config.mode = Backend::Continuous;
-        config.rampBars = 1;
-        config.countIn = true;
+        config.beatsPerBar = 2;
+        config.gapPlay = 2;
+        config.gapMute = 1;
         BeatClock clock(1000, 0);
-        // Four beats at 60 BPM, a second each, before the ramp's first.
-        QList<int> onsets;
-        for (int tick = 0; tick < 4500; ++tick) {
-            if (clock.tick(config) == BeatClock::Beat)
-                onsets << tick;
-            if (tick == 3500)
-                QVERIFY(clock.countingIn());
+        QList<bool> silent;
+        for (int tick = 0; tick < 14000; ++tick)
+            if (clock.tick(config) == BeatClock::Beat && clock.beatInBar() == 0)
+                silent << clock.silentBar();
+        // Two bars on and one off.
+        QCOMPARE(silent, (QList<bool>{false, false, true, false, false, true, false}));
+    }
+
+    void presetsAreKept() {
+        {
+            Backend backend(settingsFile());
+            QCOMPARE(backend.presetSlots(), 9);
+            backend.savePreset(8);
+            // Saving again replaces it.
+            backend.nudgeStartBpm(10);
+            backend.savePreset(8);
+            backend.savePreset(3);
+            backend.deletePreset(3);
+            QVERIFY(backend.preset(3).isEmpty());
         }
-        QCOMPARE(onsets, (QList<int>{0, 1000, 2000, 3000, 4000}));
-        QVERIFY(!clock.countingIn());
-        QCOMPARE(clock.beatsIntoRamp(), 0);
-        QCOMPARE(clock.secondsIntoRamp(), 0.5);
+        Backend backend(settingsFile());
+        QCOMPARE(backend.preset(8).value("startBpm").toInt(), 90);
+        QVERIFY(!backend.preset(8).contains("name"));
+        QVERIFY(!backend.preset(3).value("saved").toBool());
+    }
+
+    void gapCycles() {
+        Backend backend(settingsFile());
+        QList<int> play;
+        for (int i = 0; i < 4; ++i) {
+            backend.cycleGap();
+            play << backend.gapPlay();
+        }
+        QCOMPARE(play, (QList<int>{1, 2, 4, 0}));
+        backend.nudgeGapMute(3);
+        QCOMPARE(backend.gapPlay(), 1);
+        QCOMPARE(backend.gapMute(), 3);
+        backend.nudgeGapMute(-3);
+        QCOMPARE(backend.gapPlay(), 0);
+    }
+
+    void aNewBarLengthStartsABarOnTheNextBeat() {
+        RampConfig config;
+        config.startBpm = 60;
+        BeatClock clock(1000, 0);
+        QList<int> beats;
+        for (int tick = 0; tick < 9000; ++tick) {
+            // Down to three beats a bar halfway through the first bar: the
+            // next beat is beat 1 of a bar of three.
+            if (tick == 1500)
+                config.beatsPerBar = 3;
+            if (clock.tick(config) == BeatClock::Beat)
+                beats << clock.beatInBar();
+        }
+        QCOMPARE(beats, (QList<int>{0, 1, 0, 1, 2, 0, 1, 2, 0}));
+        QCOMPARE(clock.bars(), 4);
     }
 
     void aLoopingRampStartsAgain() {
@@ -669,7 +816,7 @@ private slots:
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
-        engine.load(QUrl("qrc:/Main.qml"));
+        engine.loadFromModule("Tempo", "Main");
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window);
@@ -703,6 +850,10 @@ private slots:
         auto *remaining = item(window->contentItem(), "rampRemaining");
         QVERIFY(remaining);
         QCOMPARE(remaining->property("text").toString(), QString("17 bars left"));
+        // Gradual has no steps to mark on the ramp.
+        auto *steps = item(window->contentItem(), "rampSteps");
+        QVERIFY(steps);
+        QCOMPARE(steps->property("count").toInt(), 0);
 
         // The mode switch picks a mode at a click.
         auto *stepwise = mode->childItems().at(2);
@@ -714,8 +865,18 @@ private slots:
         auto *interval = item(window->contentItem(), "rampInterval");
         QVERIFY(interval);
         QCOMPARE(interval->property("text").toString(), QString("+3 BPM every 4 bars"));
+        // A tick where each step lands, short of the end.
+        const int span = std::abs(backend.endBpm() - backend.startBpm());
+        QCOMPARE(steps->property("count").toInt(), (span + 2) / 3 - 1);
         QTest::keyClick(window, Qt::Key_E);
         QCOMPARE(interval->property("text").toString(), QString("+3 BPM every 4 bars · loops"));
+        // Back to Constant, the ramp fades out as it was.
+        QTest::keyClick(window, Qt::Key_R);
+        QCOMPARE(backend.rampMode(), int(Backend::Off));
+        QCOMPARE(interval->property("text").toString(), QString("+3 BPM every 4 bars · loops"));
+        QTest::keyClick(window, Qt::Key_R);
+        QTest::keyClick(window, Qt::Key_R);
+        QCOMPARE(backend.rampMode(), int(Backend::Step));
 
         // A round play button, not one Material insets into a pill.
         auto *button = item(window->contentItem(), "playButton");
@@ -743,20 +904,58 @@ private slots:
         QCOMPARE(item(window->contentItem(), "subdivisionSetting")->property("clicks").toInt(), 2);
         QCOMPARE(toast->property("text").toString(), QString("Eighth notes"));
         QTest::keyClick(window, Qt::Key_Right);
-        QCOMPARE(item(window->contentItem(), "beatsPerBar")->property("text").toString(), QString("5/4"));
+        QCOMPARE(backend.beatsPerBar(), 5);
 
-        // V cycles the ways of drawing the beats; each one runs a few beats
-        // without a warning, and the choice is kept.
+        // Silencing a beat takes its heartbeat off the Trace: with every
+        // beat silent, the line is flat but for the clicks between beats.
+        {
+            while (backend.view() != "Trace")
+                QTest::keyClick(window, Qt::Key_V);
+            auto *viewLoader = item(window->contentItem(), "viewLoader");
+            QTRY_COMPARE(viewLoader->property("item").value<QObject *>()->property("title").toString(), QString("Trace"));
+            QObject *trace = viewLoader->property("item").value<QObject *>();
+            auto highest = [&] {
+                double top = 1e9;
+                for (const QVariant &point : trace->property("line").toList())
+                    top = std::min(top, point.toMap().value("y").toDouble());
+                return trace->property("level").toDouble() - top;
+            };
+            const int subdivision = backend.subdivision();
+            while (backend.subdivision() != 1)
+                backend.cycleSubdivision();
+            QVERIFY(highest() > 1);
+            const int accents = backend.accents(), silent = backend.silentBeats();
+            for (int beat = 0; beat < backend.beatsPerBar(); ++beat)
+                while (!((backend.silentBeats() >> beat) & 1))
+                    backend.cycleBeat(beat);
+            QTRY_VERIFY(highest() < 0.01);
+            for (int beat = 0; beat < backend.beatsPerBar(); ++beat)
+                while (((backend.accents() >> beat) & 1) != ((accents >> beat) & 1)
+                       || ((backend.silentBeats() >> beat) & 1) != ((silent >> beat) & 1))
+                    backend.cycleBeat(beat);
+            while (backend.subdivision() != subdivision)
+                backend.cycleSubdivision();
+            QTRY_VERIFY(highest() > 1);
+        }
+
+        // V goes through every view, a new one too; each loads and runs a
+        // few beats without a warning, and round it comes back.
         backend.setStartBpm(240);
-        const QStringList views{"Pendulum", "Ring", "Pulse", "Balls"};
-        for (const QString &name : views) {
+        const QString first = backend.view();
+        const QStringList views = backend.views();
+        auto *loader = item(window->contentItem(), "viewLoader");
+        for (int i = 1; i <= views.size(); ++i) {
             QTest::keyClick(window, Qt::Key_V);
-            QCOMPARE(toast->property("text").toString(), name);
+            const QString name = views.value((views.indexOf(first) + i) % views.size());
+            QCOMPARE(backend.view(), name);
+            // The old view dips out, and the new one is named as it comes in.
+            QTRY_COMPARE(toast->property("text").toString(), name);
+            QTRY_COMPARE(loader->property("opacity").toDouble(), loader->property("shown").toDouble());
             backend.togglePlay();
             QTest::qWait(400);
             backend.stop();
         }
-        QCOMPARE(backend.visualization(), int(Backend::Balls));
+        QCOMPARE(backend.view(), first);
 
         // While playing, the settings fade after a moment and come back on a change.
         auto *settings = item(window->contentItem(), "settings");
@@ -785,6 +984,7 @@ private slots:
         QTest::keyClick(window, Qt::Key_2, Qt::ControlModifier);
         QVERIFY(backend.presetIsCurrent(1));
         QVERIFY(!backend.presetIsCurrent(0));
+        QVERIFY(presets->property("opened").toBool());
         backend.nudgeStartBpm(1);
         QVERIFY(!backend.presetIsCurrent(1));
         QTest::keyClick(window, Qt::Key_P);

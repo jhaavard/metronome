@@ -5,6 +5,7 @@
 #include <QIcon>
 #include <QKeySequence>
 #include <QQmlApplicationEngine>
+#include <QQmlEngineExtensionPlugin>
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -14,6 +15,9 @@
 #include "backend.h"
 #include "theme.h"
 #include "translator.h"
+#include "views.h"
+
+Q_IMPORT_QML_PLUGIN(TempoPlugin)
 
 int main(int argc, char *argv[]) {
     // Needed so a glass (translucent) window can show the desktop behind it.
@@ -22,7 +26,7 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("tempo");
     app.setOrganizationName("Tempo");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion(QStringLiteral(TEMPO_VERSION));
     QGuiApplication::setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
 
     // Matches the window to tempo.desktop, so the compositor (Wayland app_id)
@@ -46,7 +50,7 @@ int main(int argc, char *argv[]) {
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
-    engine.load(QUrl("qrc:/Main.qml"));
+    engine.loadFromModule("Tempo", "Main");
     if (engine.rootObjects().isEmpty())
         return 1;
 
