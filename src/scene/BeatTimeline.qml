@@ -23,6 +23,11 @@ Item {
     property real position: 0
     property int target: 0
     property real rate: 0
+    // How far, in beats, it may run on past the beat it is heading for
+    // while that beat's click is late: none stops it there, as views
+    // that land on the beat want; a tape that only rolls keeps rolling,
+    // and the next beat takes up the difference.
+    property real overshoot: 0
     // The beat the bar was on at the last click (from 0), and at the one
     // before; and where it rests.
     property int restSide: -1
@@ -34,7 +39,7 @@ Item {
     signal clicked(int count, bool afresh)
 
     function advance(ms) {
-        position = Math.min(target, position + rate * ms)
+        position = Math.min(target + overshoot, position + rate * ms)
     }
     function reset() {
         side = restSide

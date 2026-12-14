@@ -5,13 +5,8 @@
 import QtQuick
 
 FrameAnimation {
-    property real last: 0
     signal advanced(real ms)
-    onRunningChanged: last = 0
-    onTriggered: {
-        const now = Date.now()
-        const ms = last > 0 ? Math.min(100, now - last) : 16
-        last = now
-        advanced(ms)
-    }
+    // The render loop's own time between frames, steadier than reading the
+    // wall clock from script, which lands a few ms either way.
+    onTriggered: advanced(Math.min(100, frameTime * 1000))
 }

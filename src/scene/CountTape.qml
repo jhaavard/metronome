@@ -69,8 +69,11 @@ Item {
     BeatTimeline {
         id: timeline
         scene: counter.scene
+        overshoot: 0.25
     }
     property alias position: timeline.position
+    // How many beats the tape holds: enough to cross the window.
+    readonly property int places: Math.ceil(width / spacing) + 3
 
     function mod(a, b) { return ((a % b) + b) % b }
     function marked(mask, beat) { return (mask >> (beat - 1)) & 1 }
@@ -191,12 +194,16 @@ Item {
     // The tape: enough beats to cross the window, each placed by where it
     // is on the timeline.
     Repeater {
-        model: Math.ceil(counter.width / counter.spacing) + 3
+        model: counter.places
         Item {
             id: place
             required property int index
-            // Where it is on the tape, in beats since Start.
-            readonly property int along: Math.floor(counter.position) - Math.ceil(counter.nowX / counter.spacing) - 1 + index
+            // Where it is on the tape, in beats since Start. Each place
+            // keeps its beat until it leaves on the left and comes round
+            // to the right as a new one, so a beat moves on only that one
+            // place, not every number on the tape at once.
+            readonly property int first: Math.floor(counter.position) - Math.ceil(counter.nowX / counter.spacing) - 1
+            readonly property int along: first + counter.mod(index - first, counter.places)
             readonly property int beat: counter.beatAt(along)
             readonly property bool silent: counter.marked(counter.scene.silentBeats, beat)
             readonly property bool accented: counter.marked(counter.scene.accents, beat)
