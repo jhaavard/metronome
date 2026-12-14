@@ -1854,9 +1854,11 @@ ApplicationWindow {
     // and wobbling; from the last beat it leaps all the way back to beat 1.
     // An accented landing flashes it in the accent colour.
     //
-    // It is a real soft body: a ring of points that keep their spacing, the
-    // blob's area and, loosely, its round shape, under gravity, on a floor
-    // at the bottom of the band. Each hop is thrown with just the speed and
+    // It is a real soft body: a ring of points under gravity, on a floor at
+    // the bottom of the band, that keep their spacing; the blob's area, as
+    // jelly can't be squeezed, so it bulges where it is pressed; a smooth
+    // skin; and, loosely, its round shape, however it has turned. It is lit
+    // from above on the left, with a soft shine that squashes with it. Each hop is thrown with just the speed and
     // gravity to land on time, so at a fast tempo it hops lower.
     Component {
         id: jellyView
@@ -1869,7 +1871,7 @@ ApplicationWindow {
             readonly property real radius: Math.max(5 * win.zoom, Math.min(beatVisualization.reach * 0.36, slot * 0.3))
             // How high a hop rises at most: the band, less the blob.
             readonly property real rise: Math.max(4 * win.zoom, floorY - beatVisualization.bandTop - 2.2 * radius)
-            readonly property int count: 20
+            readonly property int count: 32
             // The points: where each is now and was a step ago (the step's
             // motion is their difference), and where each sits round the
             // middle at rest.
@@ -1943,8 +1945,8 @@ ApplicationWindow {
                     // Keep a little of each point's own wobble.
                     const wobbleX = (xs[i] - oldXs[i]) - (c.x - was.x)
                     const wobbleY = (ys[i] - oldYs[i]) - (c.y - was.y)
-                    oldXs[i] = xs[i] - vx * tick - 0.8 * wobbleX
-                    oldYs[i] = ys[i] - vy * tick - 0.8 * wobbleY
+                    oldXs[i] = xs[i] - vx * tick - 0.7 * wobbleX
+                    oldYs[i] = ys[i] - vy * tick - 0.7 * wobbleY
                 }
                 moving = true
             }
@@ -1966,32 +1968,84 @@ ApplicationWindow {
             function step(seconds) {
                 const dt = tick
                 carry = Math.min(carry + seconds, 0.1)
+                if (carry < dt)
+                    return
+                // Held in locals, with scratch arrays made once: reading the
+                // properties, or making arrays, in the loops is slow.
+                const n = count, xs = jelly.xs, ys = jelly.ys, oldXs = jelly.oldXs, oldYs = jelly.oldYs
+                const shape = jelly.shape, floor = floorY, fall = gravity * dt * dt, whole = area
+                const rest = 2 * radius * Math.sin(Math.PI / n)
+                const nx = new Float64Array(n), ny = new Float64Array(n)
+                const sx = new Float64Array(n), sy = new Float64Array(n)
                 for (; carry >= dt; carry -= dt) {
-                    for (let i = 0; i < count; ++i) {
+                    for (let i = 0; i < n; ++i) {
                         const vx = (xs[i] - oldXs[i]) * 0.998, vy = (ys[i] - oldYs[i]) * 0.998
                         oldXs[i] = xs[i]
                         oldYs[i] = ys[i]
                         xs[i] += vx
-                        ys[i] += vy + gravity * dt * dt
+                        ys[i] += vy + fall
                     }
                     for (let pass = 0; pass < 3; ++pass) {
-                        // Its round shape, loosely.
-                        const c = centre()
-                        for (let i = 0; i < count; ++i) {
-                            xs[i] += (c.x + shape[i].x - xs[i]) * 0.004
-                            ys[i] += (c.y + shape[i].y - ys[i]) * 0.004
+                        // Its round shape, loosely, however it has turned:
+                        // each point is drawn towards where it sits on the
+                        // round blob turned to fit the points best.
+                        let cx = 0, cy = 0
+                        for (let i = 0; i < n; ++i) {
+                            cx += xs[i]
+                            cy += ys[i]
                         }
-                        // Its area: the inside pushes out, or pulls in.
-                        const grow = Math.sqrt(area / Math.max(1, areaOf()))
-                        const c2 = centre()
-                        for (let i = 0; i < count; ++i) {
-                            xs[i] = c2.x + (xs[i] - c2.x) * (1 + (grow - 1) * 0.3)
-                            ys[i] = c2.y + (ys[i] - c2.y) * (1 + (grow - 1) * 0.3)
+                        cx /= n
+                        cy /= n
+                        let dot = 0, cross = 0
+                        for (let i = 0; i < n; ++i) {
+                            const px = xs[i] - cx, py = ys[i] - cy
+                            dot += shape[i].x * px + shape[i].y * py
+                            cross += shape[i].x * py - shape[i].y * px
+                        }
+                        const turn = Math.atan2(cross, dot), cos = Math.cos(turn), sin = Math.sin(turn)
+                        for (let i = 0; i < n; ++i) {
+                            const gx = cx + shape[i].x * cos - shape[i].y * sin
+                            const gy = cy + shape[i].x * sin + shape[i].y * cos
+                            xs[i] += (gx - xs[i]) * 0.01
+                            ys[i] += (gy - ys[i]) * 0.01
+                        }
+                        // Its area: jelly can't be squeezed, so where it is
+                        // pressed in, the skin is pushed out square to
+                        // itself all round, and it bulges at the sides.
+                        let twice = 0
+                        for (let i = 0; i < n; ++i) {
+                            const j = (i + 1) % n
+                            twice += xs[i] * ys[j] - xs[j] * ys[i]
+                        }
+                        const push = 0.5 * (whole - Math.abs(twice) / 2) / (n * rest)
+                        for (let i = 0; i < n; ++i) {
+                            const a = (i + n - 1) % n, b = (i + 1) % n
+                            const tx = xs[b] - xs[a], ty = ys[b] - ys[a]
+                            const d = Math.max(1e-6, Math.hypot(tx, ty))
+                            // Outward, for points going round as they do.
+                            nx[i] = ty / d
+                            ny[i] = -tx / d
+                        }
+                        for (let i = 0; i < n; ++i) {
+                            xs[i] += nx[i] * push
+                            ys[i] += ny[i] * push
+                        }
+                        // The skin's tension: each point drawn a little
+                        // towards the line between its neighbours, which
+                        // smooths out small kinks and leaves the big, slow
+                        // wobbles of the whole blob.
+                        for (let i = 0; i < n; ++i) {
+                            sx[i] = xs[i]
+                            sy[i] = ys[i]
+                        }
+                        for (let i = 0; i < n; ++i) {
+                            const a = (i + n - 1) % n, b = (i + 1) % n
+                            xs[i] += ((sx[a] + sx[b]) / 2 - sx[i]) * 0.12
+                            ys[i] += ((sy[a] + sy[b]) / 2 - sy[i]) * 0.12
                         }
                         // The spacing of neighbours round the edge.
-                        const rest = 2 * radius * Math.sin(Math.PI / count)
-                        for (let i = 0; i < count; ++i) {
-                            const j = (i + 1) % count
+                        for (let i = 0; i < n; ++i) {
+                            const j = (i + 1) % n
                             const dx = xs[j] - xs[i], dy = ys[j] - ys[i]
                             const d = Math.max(1e-6, Math.hypot(dx, dy))
                             const k = 0.15 * (d - rest) / d
@@ -2001,17 +2055,17 @@ ApplicationWindow {
                             ys[j] -= dy * k
                         }
                         // The floor: no bounce, and it grips.
-                        for (let i = 0; i < count; ++i) {
-                            if (ys[i] > floorY) {
-                                ys[i] = floorY
-                                oldYs[i] = floorY
+                        for (let i = 0; i < n; ++i) {
+                            if (ys[i] > floor) {
+                                ys[i] = floor
+                                oldYs[i] = floor
                                 oldXs[i] = xs[i] - (xs[i] - oldXs[i]) * 0.4
                             }
                         }
                     }
                 }
                 let most = 0
-                for (let i = 0; i < count; ++i)
+                for (let i = 0; i < n; ++i)
                     most = Math.max(most, Math.abs(xs[i] - oldXs[i]), Math.abs(ys[i] - oldYs[i]))
                 moving = most > 0.02
             }
@@ -2074,12 +2128,23 @@ ApplicationWindow {
                     context.setTransform(1, 0, 0, 1, -x, -y)
                     const z = win.zoom, fg = theme.foreground
                     const c = jelly.centre()
-                    // A shadow under it, smaller and fainter the higher it is.
-                    const up = Math.max(0, Math.min(1, (jelly.floorY - jelly.radius - c.y) / jelly.rise))
+                    const r = jelly.radius
+                    // How wide and tall it is now, for the shadow and the shine.
+                    let left = xs[0], right = xs[0], top = ys[0], bottom = ys[0]
+                    for (let i = 1; i < n; ++i) {
+                        left = Math.min(left, xs[i])
+                        right = Math.max(right, xs[i])
+                        top = Math.min(top, ys[i])
+                        bottom = Math.max(bottom, ys[i])
+                    }
+                    const wide = (right - left) / 2, tall = (bottom - top) / 2
+                    // A shadow under it, smaller and fainter the higher it is,
+                    // and spreading as it squashes.
+                    const up = Math.max(0, Math.min(1, (jelly.floorY - r - c.y) / jelly.rise))
                     context.globalAlpha = 0.14 * (1 - 0.7 * up)
                     context.fillStyle = fg
                     context.beginPath()
-                    const sw = jelly.radius * (1.1 - 0.5 * up), sh = 2.2 * z
+                    const sw = wide * (1.1 - 0.5 * up), sh = 2.2 * z
                     context.ellipse(c.x - sw, jelly.floorY + 2 * z - sh, 2 * sw, 2 * sh)
                     context.fill()
                     // The body, smooth through the midpoints between points.
@@ -2092,13 +2157,33 @@ ApplicationWindow {
                         context.quadraticCurveTo(xs[i], ys[i], m.x, m.y)
                     }
                     context.closePath()
-                    context.globalAlpha = 0.1
-                    context.fillStyle = fg
+                    // Lit from above on the left: the gel glows a little
+                    // where the light comes through, and darkens away from it.
+                    const lightX = c.x - 0.35 * wide, lightY = c.y - 0.45 * tall
+                    const glow = context.createRadialGradient(lightX, lightY, 0, lightX, lightY, 2 * Math.max(wide, tall))
+                    glow.addColorStop(0, Qt.rgba(fg.r, fg.g, fg.b, 0.22))
+                    glow.addColorStop(1, Qt.rgba(fg.r, fg.g, fg.b, 0.04))
+                    context.globalAlpha = 1
+                    context.fillStyle = glow
                     context.fill()
                     context.globalAlpha = 0.85
                     context.lineWidth = 1.4 * z
                     context.strokeStyle = fg
                     context.stroke()
+                    // The shine: a soft highlight near the top, squashed and
+                    // stretched with the body.
+                    context.save()
+                    context.translate(c.x - 0.38 * wide, c.y - 0.5 * tall)
+                    context.scale(0.36 * wide, 0.22 * tall)
+                    const shine = context.createRadialGradient(0, 0, 0, 0, 0, 1)
+                    shine.addColorStop(0, Qt.rgba(fg.r, fg.g, fg.b, 0.5))
+                    shine.addColorStop(1, Qt.rgba(fg.r, fg.g, fg.b, 0))
+                    context.fillStyle = shine
+                    context.globalAlpha = 1
+                    context.beginPath()
+                    context.arc(0, 0, 1, 0, 2 * Math.PI)
+                    context.fill()
+                    context.restore()
                     if (jelly.flash > 0.02 && jelly.accentFlash) {
                         context.globalAlpha = jelly.flash
                         context.strokeStyle = theme.accent
