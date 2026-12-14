@@ -25,22 +25,24 @@ target_link_libraries(tempo_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus Qt6::Multimedia)
 target_compile_options(tempo_core PUBLIC -Wall -Wextra)
 
-# The QML, as the Tempo module: the window, the views and the types they
-# use, compiled as it builds and checked by `cmake --build build --target
+# The QML, as the Tempo module: the window and its parts (src/ui), the
+# views and the types they use, compiled as it builds and checked by `cmake --build build --target
 # all_qmllint`. A view added to src/views is found with no other change
 # (views.h). The C++ types marked QML_ELEMENT join it.
 file(GLOB tempo_views CONFIGURE_DEPENDS src/views/*.qml)
 file(GLOB tempo_scene CONFIGURE_DEPENDS src/scene/*.qml)
-foreach(file ${tempo_views} ${tempo_scene})
+file(GLOB tempo_ui CONFIGURE_DEPENDS src/ui/*.qml)
+foreach(file ${tempo_views} ${tempo_scene} ${tempo_ui})
   file(RELATIVE_PATH alias ${CMAKE_SOURCE_DIR}/src ${file})
   set_source_files_properties(${file} PROPERTIES QT_RESOURCE_ALIAS ${alias})
 endforeach()
 set_source_files_properties(src/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
+set_source_files_properties(src/ui/Style.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(tempo_core
   URI Tempo
   VERSION 1.0
   OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/Tempo
-  QML_FILES src/Main.qml ${tempo_scene} ${tempo_views})
+  QML_FILES src/Main.qml ${tempo_ui} ${tempo_scene} ${tempo_views})
 
 add_executable(tempo src/main.cpp src/resources.qrc)
 target_link_libraries(tempo PRIVATE tempo_core tempo_coreplugin)
