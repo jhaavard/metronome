@@ -28,6 +28,9 @@ Item {
     property real bandTop: 0
     property real bandBottom: 0
     property real zoom: 1
+    // A view drawn to fill the window keeps above this clear, and as much
+    // at the bottom: the corner buttons are there.
+    property real clearTop: 0
 
     // The theme's colours: text, accent and background, and whether the
     // theme is light. colorsChanged() says any of them changed.

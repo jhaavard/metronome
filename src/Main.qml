@@ -277,8 +277,10 @@ ApplicationWindow {
         id: setting
         signal activated
         signal stepped(int steps, bool big)
+        // Dimmer, for a setting that is off.
+        property bool quiet: false
         color: theme.foreground
-        opacity: settingArea.containsMouse ? win.inkHigh : win.inkMid
+        opacity: settingArea.containsMouse ? win.inkHigh : quiet ? win.inkLow : win.inkMid
         font.pixelSize: win.textM
         WheelArea {
             id: settingArea
@@ -482,6 +484,7 @@ ApplicationWindow {
         }
 
         Hint {
+            id: presetsHint
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.margins: 18
@@ -517,6 +520,7 @@ ApplicationWindow {
                 id: scene
                 bandTop: column.y + bpmLabel.y + bpmLabel.height + 12 * win.zoom
                 bandBottom: column.y + beatRowHolder.y - 6 * win.zoom
+                clearTop: presetsHint.y + presetsHint.height + 8
                 zoom: win.zoom
             }
 
@@ -781,9 +785,45 @@ ApplicationWindow {
                 }
             }
 
+            // The three ways the tempo can go, under the ramp they shape.
+            Row {
+                id: modeSwitch
+                objectName: "modeSwitch"
+                readonly property string current: win.modeNames[backend.rampMode]
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 6
+                spacing: 16 * win.textZoom
+                opacity: win.chromeOpacity
+
+                Repeater {
+                    model: 3
+                    delegate: Label {
+                        required property int index
+                        readonly property bool selected: backend.rampMode === index
+                        text: win.modeNames[index]
+                        color: theme.foreground
+                        opacity: selected ? win.inkHigh : modeArea.containsMouse ? win.inkMid : win.inkLow
+                        font.pixelSize: win.textM
+                        font.weight: selected ? Font.DemiBold : Font.Normal
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.checked: selected
+                        Accessible.name: text
+                        MouseArea {
+                            id: modeArea
+                            anchors.fill: parent
+                            anchors.margins: -4
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: backend.setRampMode(index)
+                        }
+                    }
+                }
+            }
+
+
             Item { Layout.preferredHeight: 4 }
 
-            // Play, and the three ways the tempo can go
+            // Play
 
             // Play in the middle; either side of it, the settings that shape
             // the clicks, each one clickable and scrollable: clicks per beat
@@ -851,8 +891,9 @@ ApplicationWindow {
                         anchors.left: parent.horizontalCenter
                         anchors.leftMargin: parent.gap
                         anchors.verticalCenter: parent.verticalCenter
+                        // Muted, it says so plainly, and quieter.
                         text: backend.muted ? qsTr("muted") : backend.volume + "%"
-                        font.strikeout: backend.muted
+                        quiet: backend.muted
                         onActivated: backend.toggleMute()
                         onStepped: (steps, big) => backend.nudgeVolume(steps * 5)
                     }
@@ -912,40 +953,6 @@ ApplicationWindow {
                     WheelArea {
                         anchors.fill: parent
                         onStepped: (steps, big) => backend.nudgeVolume(steps * 5)
-                    }
-                }
-            }
-
-            Row {
-                id: modeSwitch
-                objectName: "modeSwitch"
-                readonly property string current: win.modeNames[backend.rampMode]
-                Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: 4
-                spacing: 16 * win.textZoom
-                opacity: win.chromeOpacity
-
-                Repeater {
-                    model: 3
-                    delegate: Label {
-                        required property int index
-                        readonly property bool selected: backend.rampMode === index
-                        text: win.modeNames[index]
-                        color: theme.foreground
-                        opacity: selected ? win.inkHigh : modeArea.containsMouse ? win.inkMid : win.inkLow
-                        font.pixelSize: win.textM
-                        font.weight: selected ? Font.DemiBold : Font.Normal
-                        Accessible.role: Accessible.RadioButton
-                        Accessible.checked: selected
-                        Accessible.name: text
-                        MouseArea {
-                            id: modeArea
-                            anchors.fill: parent
-                            anchors.margins: -4
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: backend.setRampMode(index)
-                        }
                     }
                 }
             }

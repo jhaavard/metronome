@@ -25,10 +25,11 @@ Item {
     readonly property int clicks: Math.max(1, scene.subdivision)
     readonly property real cx: width / 2
     readonly property real cy: height / 2
-    // Half the gate's width and height, just inside the window; the
+    // Half the gate's width and height, just inside the window, clear
+    // of the corner buttons above and as far in below; the
     // smaller of the two; and the width of a beat's frame.
     readonly property real gateX: Math.max(20 * scene.zoom, width / 2 - 12 * scene.zoom)
-    readonly property real gateY: Math.max(20 * scene.zoom, height / 2 - 12 * scene.zoom)
+    readonly property real gateY: Math.max(20 * scene.zoom, height / 2 - Math.max(12 * scene.zoom, scene.clearTop))
     readonly property real gate: Math.min(gateX, gateY)
     readonly property real line: Math.max(1.4 * scene.zoom, gate / 70)
     readonly property real corner: gate * 0.1
