@@ -24,9 +24,14 @@ Item {
     required property Scene scene
     readonly property int beats: scene.beatsPerBar
     readonly property real floorY: scene.bandBottom
-    // Room for each beat along the floor, and the blob's size.
-    readonly property real slot: Math.min(width - 60 * scene.zoom, 440 * scene.zoom) / Math.max(beats, 2)
-    readonly property real radius: Math.max(5 * scene.zoom, Math.min((Math.max(12 * scene.zoom, Math.min(width / 2 - 16 * scene.zoom, (scene.bandBottom - scene.bandTop) / 2))) * 0.36, slot * 0.3))
+    // The blob's size: the same however many beats a bar has, as if
+    // it had four, within the band and the window.
+    readonly property real room: Math.max(12 * scene.zoom, width - 60 * scene.zoom)
+    readonly property real radius: Math.max(5 * scene.zoom, Math.min((Math.max(12 * scene.zoom, Math.min(width / 2 - 16 * scene.zoom, (scene.bandBottom - scene.bandTop) / 2))) * 0.36, 0.3 * Math.min(room, 440 * scene.zoom) / 4))
+    // Room for each beat along the floor: the row spreads wider for
+    // more beats, as far as the window lets it, so the places stay
+    // apart; past that they draw closer.
+    readonly property real slot: Math.min(room, Math.max(440 * scene.zoom, beats * 2.6 * radius)) / Math.max(beats, 2)
     // How high a hop rises at most: the band, less the blob.
     readonly property real rise: Math.max(4 * scene.zoom, floorY - scene.bandTop - 2.2 * radius)
     readonly property int count: 32
