@@ -69,7 +69,7 @@ Item {
     BeatTimeline {
         id: timeline
         scene: counter.scene
-        overshoot: 0.25
+        steady: true
     }
     property alias position: timeline.position
     // How many beats the tape holds: enough to cross the window.

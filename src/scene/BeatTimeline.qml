@@ -23,11 +23,16 @@ Item {
     property real position: 0
     property int target: 0
     property real rate: 0
-    // How far, in beats, it may run on past the beat it is heading for
-    // while that beat's click is late: none stops it there, as views
-    // that land on the beat want; a tape that only rolls keeps rolling,
-    // and the next beat takes up the difference.
-    property real overshoot: 0
+    // Steady: for a view that only rolls (the count's tape), it runs at
+    // the tempo's own pace and is drawn back toward the clicks a little
+    // at a time, a tenth of the way each beat, rather than re-aimed at
+    // each one: the clicks reach it 5 to 40 ms late, as the output plays
+    // in chunks of about 20 ms, which re-aiming showed as a small change
+    // of speed on every beat. It may run up to half a beat past a click
+    // that is late. Views that land on the beat
+    // stay exact instead.
+    property bool steady: false
+    property real pull: 0.1
     // The beat the bar was on at the last click (from 0), and at the one
     // before; and where it rests.
     property int restSide: -1
@@ -39,7 +44,7 @@ Item {
     signal clicked(int count, bool afresh)
 
     function advance(ms) {
-        position = Math.min(target + overshoot, position + rate * ms)
+        position = Math.min(target + (steady ? 0.5 : 0), position + rate * ms)
     }
     function reset() {
         side = restSide
@@ -58,7 +63,14 @@ Item {
             if (afresh)
                 timeline.position = timeline.target
             timeline.target = timeline.target + 1
-            timeline.rate = (timeline.target - timeline.position) / timeline.scene.beatMs
+            if (timeline.steady && !afresh) {
+                // Behind the beat just sounded, a little faster; ahead,
+                // a little slower.
+                const error = timeline.target - 1 - timeline.position
+                timeline.rate = Math.max(0.5, Math.min(1.5, 1 + timeline.pull * error)) / timeline.scene.beatMs
+            } else {
+                timeline.rate = (timeline.target - timeline.position) / timeline.scene.beatMs
+            }
             timeline.clicked(count, afresh)
         }
     }

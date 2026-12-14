@@ -6,7 +6,14 @@ import QtQuick
 
 FrameAnimation {
     signal advanced(real ms)
-    // The render loop's own time between frames, steadier than reading the
-    // wall clock from script, which lands a few ms either way.
-    onTriggered: advanced(Math.min(100, frameTime * 1000))
+    // Frames reach the screen at its own steady pace, however unevenly
+    // they are made, so each moves by that pace (the smoothed time between
+    // frames), counting whole frames when one is missed; moving by each
+    // frame's own measured time, a little more and a little less than the
+    // screen shows it for, makes smooth motion judder.
+    onTriggered: {
+        const pace = smoothFrameTime > 0 ? smoothFrameTime : frameTime
+        const frames = Math.max(1, Math.round(frameTime / Math.max(0.001, pace)))
+        advanced(Math.min(100, frames * pace * 1000))
+    }
 }
