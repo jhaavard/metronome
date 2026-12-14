@@ -375,13 +375,24 @@ private slots:
 
     // The views are the files in src/views, found as the app starts and
     // gone through in alphabetical order; the Tunnel is the usual one.
+    // Zen was called Blank: a view saved by that name shows Zen.
+    void blankIsNowZen() {
+        const QString file = settingsFile();
+        {
+            QSettings stored(file, QSettings::IniFormat);
+            stored.setValue("current/view", "Blank");
+        }
+        Backend backend(file);
+        QCOMPARE(backend.view(), QString("Zen"));
+    }
+
     void viewsAreFoundFromTheirFiles() {
         const QStringList views = Views::names();
         QVERIFY(views.size() >= 2);
         QVERIFY(views.contains("Tunnel"));
         QCOMPARE(Views::fallback(), QString("Tunnel"));
-        // Blank, which draws nothing, comes first: straight after the Tunnel.
-        QCOMPARE(views.value(0), QString("Blank"));
+        // Zen, which draws nothing, comes last: straight after the Weave.
+        QCOMPARE(views.last(), QString("Zen"));
         QStringList sorted = views;
         std::sort(sorted.begin(), sorted.end(), [](const QString &a, const QString &b) {
             return a.compare(b, Qt::CaseInsensitive) < 0;
@@ -1092,7 +1103,7 @@ private slots:
         QTest::keyClick(window, Qt::Key_S);
         QTRY_VERIFY(!settingsPanel->property("visible").toBool());
         backend.nudgeVisualOffset(-5);
-        backend.setView("Blank");
+        backend.setView("Zen");
 
         auto *presets = window->findChild<QObject *>("presetPopup");
         QTest::keyClick(window, Qt::Key_P);

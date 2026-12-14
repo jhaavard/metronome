@@ -348,9 +348,12 @@ const QStringList &configKeys() {
 static QString viewFromSettings(const QVariantMap &current) {
     static const QStringList numbered{"Balls", "Pendulum", "Ring", "Pulse", "Polygon", "Baton", "Drops",
                                       "Trace", "Bloom", "Liquid", "Tesseract", "Lissajous", "Tunnel"};
-    const QString name = current.contains(QStringLiteral("view"))
+    QString name = current.contains(QStringLiteral("view"))
                              ? current.value(QStringLiteral("view")).toString()
                              : numbered.value(current.value(QStringLiteral("visualization"), -1).toInt());
+    // Zen was called Blank.
+    if (name == QStringLiteral("Blank"))
+        name = QStringLiteral("Zen");
     return Views::names().contains(name) ? name : Views::fallback();
 }
 
