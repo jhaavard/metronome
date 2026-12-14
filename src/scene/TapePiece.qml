@@ -88,8 +88,8 @@ Item {
     // an accented beat jumps highest, a silent one hardly.
     readonly property real lift: act === "wave"
                                  ? Math.exp(-Math.pow(ahead / 0.45, 2)) * (silent ? 0.3 : accented ? 1.35 : 1) * (dot ? 0.5 : 1) : 0
-    // Popcorn: in the pan, jiggling and swelling in the heat as it
-    // comes to the middle, and popping up on its click, turning, to fall
+    // Popcorn: in the pan, swelling in the heat as it comes to the
+    // middle, and popping up on its click, turning, to fall
     // away behind; an accented beat pops highest, and a silent one stays
     // in the pan.
     readonly property real heat: act === "popcorn" && ahead > 0 ? Math.max(0, 1 - ahead / 1.5) : 0
@@ -107,7 +107,6 @@ Item {
        + mess * (tape.chance(along, 3) - 0.5) * 0.9 * tape.spacing
        + trembled * 2.5 * tape.zoom
        - drift * (tape.chance(along, 7) - 0.3) * 0.5 * tape.spacing
-       + Math.sin(ahead * 61 + phase) * heat * 1.5 * tape.zoom
        + (popped ? (tape.chance(along, 11) - 0.5) * tape.spacing * 1.5 * since : 0)
     y: tape.middleY + mess * (tape.chance(along, 4) - 0.5) * 0.9 * tape.band
        + Math.abs(swayed) * 0.3 * tape.zoom
@@ -115,7 +114,6 @@ Item {
        + drift * (tape.chance(along, 8) - 0.5) * 0.9 * tape.band
        + spread * Math.sin(wave) * 0.42 * tape.band
        - lift * tape.room * 0.55
-       + Math.cos(ahead * 53 + phase) * heat * 1.5 * tape.zoom
        + poppedY
        + thud * 3 * tape.zoom
        + rocked

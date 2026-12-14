@@ -1,5 +1,5 @@
 // Popcorn: the count's tape in a hot pan. The numbers and dots slide in low,
-// jiggling and swelling as they come to the middle, and each pops up on its
+// swelling as they come to the middle, and each pops up on its
 // click, turning, to fall away behind; accented beats pop highest, and a
 // silent beat stays in the pan (CountTape.qml).
 
