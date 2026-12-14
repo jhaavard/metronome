@@ -19,6 +19,7 @@
 #include "backend.h"
 #include "theme.h"
 #include "translator.h"
+#include "windowfit.h"
 #include "views.h"
 #include <QQmlEngineExtensionPlugin>
 Q_IMPORT_QML_PLUGIN(TempoPlugin)
@@ -801,6 +802,57 @@ private slots:
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 
+    // The window is widened for the count's tape and given back its width
+    // after, by asking Hyprland: resized, and moved by half the change so
+    // its middle stays put. An older Hyprland that refuses the Lua form
+    // gets the older one; a tiled window is left to the layout.
+    void windowFitsTheViewThroughHyprland() {
+        QTemporaryDir dir;
+        const QString command = dir.filePath("hyprctl");
+        // Answers clients from clients.json, records every dispatch, and
+        // refuses the Lua form when told to.
+        QVERIFY(write(command, "#!/bin/bash\nif [ \"$1\" = -j ]; then cat '" + dir.path().toUtf8()
+                                   + "/clients.json'; exit; fi\nshift\necho \"$*\" >> '" + dir.path().toUtf8()
+                                   + "/calls'\nif [[ \"$1\" == hl.* && -e '" + dir.path().toUtf8()
+                                   + "/old' ]]; then echo 'error: unknown'; else echo ok; fi\n"));
+        QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const auto clients = [&](bool floating, const QByteArray &place = "\"size\":[340,460],\"at\":[1000,500]") {
+            return write(dir.filePath("clients.json"),
+                         QByteArray("[{\"pid\":1,\"address\":\"0x9\",\"floating\":false,\"size\":[800,600],\"at\":[0,0]},"
+                                    "{\"pid\":4242,\"address\":\"0xabc\",\"mapped\":true,\"fullscreen\":0,\"floating\":")
+                             + (floating ? "true" : "false") + "," + place + "}]");
+        };
+        const auto calls = [&] {
+            QFile file(dir.filePath("calls"));
+            const QString text = file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+            QFile::remove(dir.filePath("calls"));
+            return text.trimmed().split('\n', Qt::SkipEmptyParts);
+        };
+
+        QVERIFY(clients(true));
+        WindowFit fit(nullptr, command, 4242);
+        QSignalSpy settled(&fit, &WindowFit::settled);
+        fit.setWidth(1020);
+        QTRY_COMPARE(settled.count(), 1);
+        QCOMPARE(calls(), QStringList({
+            "hl.dsp.window.resize({ x = 1020, y = 460, relative = false, window = \"address:0xabc\" })",
+            "hl.dsp.window.move({ x = 660, y = 500, relative = false, window = \"address:0xabc\" })"}));
+
+        // Now wide, it is given back its width, from an older Hyprland.
+        QVERIFY(clients(true, "\"size\":[1020,460],\"at\":[660,500]"));
+        QVERIFY(write(dir.filePath("old"), ""));
+        fit.setWidth(340);
+        QTRY_COMPARE(settled.count(), 2);
+        const QStringList old = calls();
+        QVERIFY(old.contains("resizewindowpixel exact 340 460,address:0xabc"));
+        QVERIFY(old.contains("movewindowpixel exact 1000 500,address:0xabc"));
+
+        QVERIFY(clients(false));
+        fit.setWidth(1020);
+        QTRY_COMPARE(settled.count(), 3);
+        QVERIFY(calls().isEmpty());
+    }
+
     void windowLoadsAndAnswersTheKeyboard() {
         // A temp language and theme, so the test never depends on the desktop's.
         QTemporaryDir dir;
@@ -818,6 +870,9 @@ private slots:
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
+        // No Hyprland to ask: the window is left as it is.
+        WindowFit windowFit(nullptr, dir.filePath("no-hyprctl"));
+        engine.rootContext()->setContextProperty("windowFit", &windowFit);
         engine.loadFromModule("Tempo", "Main");
         QVERIFY(!engine.rootObjects().isEmpty());
         auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());

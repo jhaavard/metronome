@@ -138,6 +138,24 @@ ApplicationWindow {
             backend.nudgeBarsPerStep(direction * (big ? 4 : 1))
     }
 
+    // A view that wants room (its wide property, as the count's tape has)
+    // widens the window to about three times its width, within most of
+    // the screen, keeping its middle; the next view without it gives the
+    // window back the width it had. Full screen, nothing is changed.
+    property int narrowWidth: 0
+    function fitToView() {
+        const wide = view.item && view.item.wide === true // qmllint disable missing-property
+        if (win.visibility === Window.FullScreen || win.visibility === Window.Maximized)
+            return
+        if (wide && narrowWidth === 0) {
+            narrowWidth = win.width
+            windowFit.setWidth(Math.min(Math.round(3 * win.width), Math.round(0.75 * Screen.width)))
+        } else if (!wide && narrowWidth > 0) {
+            windowFit.setWidth(narrowWidth)
+            narrowWidth = 0
+        }
+    }
+
     function toggleFullScreen() {
         if (win.visibility === Window.FullScreen)
             win.showNormal()
@@ -318,6 +336,7 @@ ApplicationWindow {
                     setSource("views/" + backend.view + ".qml", { scene: scene })
                 }
                 onLoaded: {
+                    win.fitToView()
                     if (announce)
                         win.notify(item.title) // qmllint disable missing-property
                     announce = false
