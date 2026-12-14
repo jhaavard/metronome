@@ -1,11 +1,16 @@
-// Count: the bar counted out, as a player counts it in their head. Every
-// beat's number stands in a row across the band, and the one sounding now
-// grows large and bright with a small pop as its click sounds, while the
-// rest wait small and dim. When a beat has several clicks, a small dot
-// for each click after the first sits between its number and the next,
-// and lights in turn, so two clicks a beat read "1 · 2 · 3 · 4 ·". An
+// Count: the bar counted out on a tape that runs from right to left past
+// a playhead, a thin line down the middle of the band. Each beat's number
+// crosses the line just as its click sounds, growing large and bright as
+// it comes up to it and fading back as it moves on, so the next few beats
+// are always in sight on the right. When a beat has several clicks, a
+// small dot for each click after the first follows its number on the
+// tape, lighting as it crosses the line in turn. However many beats and
+// clicks, they keep their spacing and the tape simply runs faster. An
 // accented beat's number is in the accent colour, and a silent beat's is
-// only faintly there. At rest, the count waits on 1.
+// only faintly there. At rest, the tape waits with 1 on the line.
+//
+// The tape follows the same steered timeline as the Polygon, so each
+// number meets the line on its click however the tempo changes.
 
 import QtQuick
 import Tempo
@@ -20,121 +25,99 @@ Item {
     readonly property int beats: Math.max(1, scene.beatsPerBar)
     readonly property int clicks: Math.max(1, scene.subdivision)
     readonly property real band: Math.max(0, scene.bandBottom - scene.bandTop)
-    // Room across for each number, and for each click dot after it.
-    readonly property real dotRoom: 0.45
-    readonly property real across: beats * (1 + (clicks - 1) * dotRoom)
-    readonly property real slot: Math.max(8 * zoom, Math.min(band * 0.8, 120 * zoom, (width - 60 * zoom) / across))
-    // How big the number now is, and the others.
-    readonly property real restScale: 0.55
+    readonly property real middleY: scene.bandTop + band / 2
+    // Where the playhead is, and how big the numbers are; the tape gives
+    // each beat room for its number and its clicks' dots.
+    readonly property real playheadX: width / 2
+    readonly property real slot: Math.max(10 * zoom, Math.min(band * 0.85, 90 * zoom))
+    readonly property real spacing: slot * 1.15 + (clicks - 1) * slot * 0.5
 
-    // The beat being counted, from 1, and the click in it, from 1.
-    property int beat: 1
-    property int click: 1
+    // The timeline, in beats (BeatTimeline.qml).
+    BeatTimeline {
+        id: timeline
+        scene: counter.scene
+    }
+    property alias position: timeline.position
 
+    function mod(a, b) { return ((a % b) + b) % b }
     function marked(mask, beat) { return (mask >> (beat - 1)) & 1 }
-    function colourOf(beat, now) {
-        if (marked(scene.silentBeats, beat))
-            return scene.tint(now ? 0.3 : 0.15)
-        if (now && scene.playing && marked(scene.accents, beat))
-            return scene.accent
-        return scene.tint(now ? 1 : 0.45)
+    // The beat at a place on the tape (in beats since Start), from 1: the
+    // last click was on the timeline's side, at the beat before its target.
+    function beatAt(k) {
+        return mod(timeline.side + k - (timeline.target - 1), beats) + 1
+    }
+    // How near something on the tape is to the playhead, from 1 on the
+    // line to 0 a little way off; and how far in from the window's edges,
+    // where the tape fades out.
+    function nearness(along) {
+        return Math.max(0, 1 - Math.abs(along - position) * spacing / (slot * 0.6))
+    }
+    function inside(along) {
+        const off = Math.abs(along - position) * spacing
+        return Math.max(0, Math.min(1, (width / 2 - off) / (width * 0.2)))
     }
 
     Connections {
         target: counter.scene
-        function onBeatStarted() {
-            counter.beat = counter.scene.beat
-            counter.click = 1
-            clickTimer.restart()
-        }
-        function onPlayingChanged() {
-            if (!counter.scene.playing) {
-                counter.beat = 1
-                counter.click = 1
-                clickTimer.stop()
-            }
-        }
+        function onPlayingChanged() { timeline.reset() }
     }
-    // The clicks within the beat, timed from its start; each beat starts
-    // them again, so they keep to the beat.
-    Timer {
-        id: clickTimer
-        interval: Math.max(1, counter.scene.beatMs / counter.clicks)
-        repeat: true
-        onTriggered: {
-            if (counter.click >= counter.clicks)
-                stop()
-            else
-                ++counter.click
-        }
+    Clock {
+        running: counter.scene.playing
+        onAdvanced: ms => timeline.advance(ms)
     }
 
-    Row {
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: counter.scene.bandTop + (counter.band - height) / 2
-        height: counter.slot
-        Repeater {
-            model: counter.beats
-            Row {
-                id: place
-                required property int index
-                readonly property int number: index + 1
-                readonly property bool now: number === counter.beat
-                height: counter.slot
-                Item {
-                    width: counter.slot
-                    height: counter.slot
-                    // The pop as its click sounds: a little past full size
-                    // and back, apart from its growing and shrinking.
-                    Item {
-                        id: bump
-                        anchors.fill: parent
-                        Text {
-                            anchors.centerIn: parent
-                            text: place.number
-                            color: counter.colourOf(place.number, place.now)
-                            font.pixelSize: Math.round(counter.slot * 0.95)
-                            font.weight: Font.Bold
-                            scale: place.now ? 1 : counter.restScale
-                            Behavior on scale {
-                                NumberAnimation { duration: Math.min(counter.scene.beatMs * 0.4, 160); easing.type: Easing.OutCubic }
-                            }
-                            Behavior on color { ColorAnimation { duration: 80 } }
-                        }
-                    }
-                    SequentialAnimation {
-                        id: pop
-                        NumberAnimation { target: bump; property: "scale"; from: 1; to: 1.15; duration: 40; easing.type: Easing.OutQuad }
-                        NumberAnimation { target: bump; property: "scale"; to: 1; duration: Math.min(counter.scene.beatMs * 0.5, 220); easing.type: Easing.OutCubic }
-                    }
-                    Connections {
-                        target: counter.scene
-                        function onBeatStarted() {
-                            if (place.now)
-                                pop.restart()
-                        }
-                    }
-                }
-                Repeater {
-                    model: counter.clicks - 1
-                    Item {
-                        id: tick
-                        required property int index
-                        // Lit while its click is the one sounding.
-                        readonly property bool lit: counter.scene.playing && place.now && counter.click === index + 2
-                        width: counter.slot * counter.dotRoom
-                        height: counter.slot
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: Math.max(3 * counter.zoom, counter.slot * 0.09)
-                            height: width
-                            radius: width / 2
-                            color: counter.scene.foreground
-                            opacity: tick.lit ? 1 : 0.3
-                            scale: tick.lit ? 1.4 : 1
-                            Behavior on scale { NumberAnimation { duration: 80 } }
-                        }
-                    }
+    // The playhead.
+    Rectangle {
+        x: Math.round(counter.playheadX - width / 2)
+        y: counter.scene.bandTop
+        width: Math.max(1, Math.round(1.5 * counter.zoom))
+        height: counter.band
+        color: counter.scene.tint(0.35)
+    }
+
+    // The tape: enough beats to cross the window, each placed by where it
+    // is on the timeline.
+    Repeater {
+        model: Math.ceil(counter.width / counter.spacing) + 3
+        Item {
+            id: place
+            required property int index
+            // Where it is on the tape, in beats since Start.
+            readonly property int along: Math.floor(counter.position) - Math.ceil(counter.playheadX / counter.spacing) - 1 + index
+            readonly property int beat: counter.beatAt(along)
+            readonly property bool silent: counter.marked(counter.scene.silentBeats, beat)
+            readonly property bool accented: counter.marked(counter.scene.accents, beat)
+            readonly property real near: counter.nearness(along)
+            x: counter.playheadX + (along - counter.position) * counter.spacing
+            y: counter.middleY
+            opacity: counter.inside(along)
+            visible: opacity > 0
+
+            Text {
+                x: -width / 2
+                y: -height / 2
+                text: place.beat
+                color: place.accented && !place.silent && counter.scene.playing ? counter.scene.accent : counter.scene.foreground
+                opacity: place.silent ? 0.15 : 0.35 + 0.65 * place.near
+                scale: 0.6 + 0.4 * place.near
+                font.pixelSize: Math.round(counter.slot * 0.9)
+                font.weight: Font.Bold
+            }
+            // The clicks after the beat's first, along the tape behind it.
+            Repeater {
+                model: counter.clicks - 1
+                Rectangle {
+                    required property int index
+                    readonly property real at: (index + 1) / counter.clicks
+                    readonly property real near: counter.nearness(place.along + at)
+                    x: at * counter.spacing - width / 2
+                    y: -height / 2
+                    width: Math.max(3 * counter.zoom, counter.slot * 0.09)
+                    height: width
+                    radius: width / 2
+                    color: counter.scene.foreground
+                    opacity: 0.3 + 0.7 * near
+                    scale: 1 + 0.5 * near
                 }
             }
         }
