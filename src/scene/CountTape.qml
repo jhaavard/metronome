@@ -126,70 +126,60 @@ Item {
             readonly property bool silent: counter.marked(counter.scene.silentBeats, beat)
             readonly property bool accented: counter.marked(counter.scene.accents, beat)
             readonly property real near: counter.nearness(along)
-            // Beats from the playhead, and how tidy and how far away that
-            // leaves it.
-            readonly property real ahead: along - counter.position
-            readonly property real tidy: counter.tidiness(ahead)
-            readonly property real mess: 1 - tidy
-            readonly property real drop: counter.dropped(ahead)
-            x: counter.playheadX + ahead * counter.spacing
-               + mess * (counter.chance(along, 3) - 0.5) * 0.9 * counter.spacing
-            y: counter.middleY + mess * (counter.chance(along, 4) - 0.5) * 0.9 * counter.band + drop
-            // Tumbling as it falls, one way or the other, some faster.
-            rotation: mess * (counter.chance(along, 1) - 0.5) * 120
-                      + (counter.chance(along, 5) < 0.5 ? -1 : 1) * (200 + 300 * counter.chance(along, 6)) * counter.falling(ahead)
-            scale: 1 + mess * (counter.chance(along, 2) - 0.45)
-            // Fading into nothing as it falls, gone by the bottom of the
-            // window.
-            opacity: counter.inside(along) * Math.max(0, 1 - drop / Math.max(1, counter.height - counter.middleY))
-            visible: opacity > 0
+            // The number and its clicks' dots, each moving on its own.
+            TapePiece {
+                tape: counter
+                along: place.along
 
-            // The number, outlined only; as its click sounds it fills,
-            // white, and the fill fades as it moves on. A silent beat
-            // makes no sound, and does not fill.
-            Item {
-                id: numeral
-                // Accented in the accent colour, and the others in the text
-                // colour; filled, but for a silent beat, which is only an
-                // outline.
-                readonly property color ink: place.accented && !place.silent ? counter.scene.accent : counter.scene.foreground
-                // As its click sounds it flashes white, and the flash fades
-                // as it moves on. On a light theme, white is lost, so the
-                // flash is left to its growing brighter.
-                readonly property real flash: !counter.scene.playing || place.silent || counter.scene.light || counter.position < place.along ? 0
-                                              : Math.pow(Math.max(0, 1 - (counter.position - place.along) / 0.7), 2)
-                opacity: place.silent ? 0.35 : 0.6 + 0.4 * place.near
-                scale: 0.87 + 0.13 * place.near
-                // Both the outline and the fill are drawn from the glyphs'
-                // own outline, so they line up; centred by its bounds.
-                Shape {
-                    id: glyphs
-                    x: -boundingRect.x - boundingRect.width / 2
-                    y: -boundingRect.y - boundingRect.height / 2
-                    preferredRendererType: Shape.CurveRenderer
-                    ShapePath {
-                        strokeColor: place.silent ? numeral.ink : "transparent"
-                        strokeWidth: Math.max(1.5, 2 * counter.zoom)
-                        fillColor: place.silent ? "transparent" : Qt.tint(numeral.ink, Qt.rgba(1, 1, 1, numeral.flash))
-                        PathText { text: place.beat; font: digits.font }
+                // The number, growing a little and brighter at the line.
+                Item {
+                    id: numeral
+                    // Accented in the accent colour, and the others in the text
+                    // colour; filled, but for a silent beat, which is only an
+                    // outline.
+                    readonly property color ink: place.accented && !place.silent ? counter.scene.accent : counter.scene.foreground
+                    // As its click sounds it flashes white, and the flash fades
+                    // as it moves on. On a light theme, white is lost, so the
+                    // flash is left to its growing brighter.
+                    readonly property real flash: !counter.scene.playing || place.silent || counter.scene.light || counter.position < place.along ? 0
+                                                  : Math.pow(Math.max(0, 1 - (counter.position - place.along) / 0.7), 2)
+                    opacity: place.silent ? 0.35 : 0.6 + 0.4 * place.near
+                    scale: 0.87 + 0.13 * place.near
+                    // Both the outline and the fill are drawn from the glyphs'
+                    // own outline, so they line up; centred by its bounds.
+                    Shape {
+                        id: glyphs
+                        x: -boundingRect.x - boundingRect.width / 2
+                        y: -boundingRect.y - boundingRect.height / 2
+                        preferredRendererType: Shape.CurveRenderer
+                        ShapePath {
+                            strokeColor: place.silent ? numeral.ink : "transparent"
+                            strokeWidth: Math.max(1.5, 2 * counter.zoom)
+                            fillColor: place.silent ? "transparent" : Qt.tint(numeral.ink, Qt.rgba(1, 1, 1, numeral.flash))
+                            PathText { text: place.beat; font: digits.font }
+                        }
                     }
                 }
             }
             // The clicks after the beat's first, along the tape behind it.
             Repeater {
                 model: counter.clicks - 1
-                Rectangle {
+                TapePiece {
+                    id: tick
                     required property int index
-                    readonly property real at: (index + 1) / counter.clicks
-                    readonly property real near: counter.nearness(place.along + at)
-                    x: at * counter.spacing - width / 2
-                    y: -height / 2
-                    width: Math.max(3 * counter.zoom, counter.slot * 0.09)
-                    height: width
-                    radius: width / 2
-                    color: counter.scene.foreground
-                    opacity: 0.3 + 0.7 * near
-                    scale: 1 + 0.5 * near
+                    readonly property real near: counter.nearness(along)
+                    tape: counter
+                    along: place.along + (index + 1) / counter.clicks
+                    Rectangle {
+                        width: Math.max(3 * counter.zoom, counter.slot * 0.09)
+                        height: width
+                        x: -width / 2
+                        y: -height / 2
+                        radius: width / 2
+                        color: counter.scene.foreground
+                        opacity: 0.3 + 0.7 * tick.near
+                        scale: 1 + 0.5 * tick.near
+                    }
                 }
             }
         }
