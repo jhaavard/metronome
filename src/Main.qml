@@ -115,13 +115,25 @@ ApplicationWindow {
 
     // What the ramp strip says
 
+    // The mode the ramp strip shows: the one chosen, or in Constant the
+    // last one with a ramp, so it fades out as it was.
+    property int rampShown: 1
+    Component.onCompleted: if (backend.rampMode !== 0) rampShown = backend.rampMode
+    Connections {
+        target: backend
+        function onRampModeChanged() {
+            if (backend.rampMode !== 0)
+                win.rampShown = backend.rampMode
+        }
+    }
+
     readonly property var modeNames: [qsTr("Constant"), qsTr("Gradual"), qsTr("Stepwise")]
     readonly property string rampIntervalLabel: {
         let interval = ""
-        if (backend.rampMode === 1) {
+        if (win.rampShown === 1) {
             interval = backend.rampByTime ? qsTr("over %1").arg(backend.rampTimeLabel)
                                           : qsTr("over %Ln bars", "", backend.rampBars)
-        } else if (backend.rampMode === 2) {
+        } else if (win.rampShown === 2) {
             const step = (backend.endBpm >= backend.startBpm ? "+" : "−") + backend.stepBpm
             interval = backend.rampByTime ? qsTr("%1 BPM every %2").arg(step).arg(backend.stepTimeLabel)
                                           : qsTr("%1 BPM every %Ln bars", "", backend.barsPerStep).arg(step)
@@ -133,14 +145,14 @@ ApplicationWindow {
         return interval
     }
     readonly property string rampRemainingLabel: {
-        if (backend.rampMode === 0)
+        if (win.rampShown === 0)
             return ""
         return qsTr("%1 left").arg(backend.rampByTime ? timeLabel(backend.rampRemaining)
                                                       : qsTr("%Ln bars", "", backend.rampRemaining))
     }
     // Where the tempo is between the start and the end, 0 to 1.
     readonly property real rampTempoFraction: {
-        if (backend.rampMode === 0)
+        if (win.rampShown === 0)
             return 0
         const span = backend.endBpm - backend.startBpm
         if (span === 0)
@@ -725,7 +737,7 @@ ApplicationWindow {
                             readonly property int span: Math.abs(backend.endBpm - backend.startBpm)
                             readonly property int steps: Math.ceil(span / Math.max(1, backend.stepBpm))
                             readonly property real room: parent.width - rampPosition.width
-                            model: backend.rampMode === 2 && steps > 1 && room / steps >= 6 * win.textZoom ? steps - 1 : 0
+                            model: win.rampShown === 2 && steps > 1 && room / steps >= 6 * win.textZoom ? steps - 1 : 0
                             Rectangle {
                                 required property int index
                                 readonly property real fraction: (index + 1) * backend.stepBpm / rampSteps.span
@@ -749,7 +761,7 @@ ApplicationWindow {
                             // Stepwise, it glides onto each step; Gradual
                             // moves it smoothly already.
                             Behavior on x {
-                                enabled: backend.rampMode === 2
+                                enabled: win.rampShown === 2
                                 NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
                             }
                         }

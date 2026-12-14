@@ -869,6 +869,13 @@ private slots:
         QCOMPARE(steps->property("count").toInt(), (span + 2) / 3 - 1);
         QTest::keyClick(window, Qt::Key_E);
         QCOMPARE(interval->property("text").toString(), QString("+3 BPM every 4 bars · loops"));
+        // Back to Constant, the ramp fades out as it was.
+        QTest::keyClick(window, Qt::Key_R);
+        QCOMPARE(backend.rampMode(), int(Backend::Off));
+        QCOMPARE(interval->property("text").toString(), QString("+3 BPM every 4 bars · loops"));
+        QTest::keyClick(window, Qt::Key_R);
+        QTest::keyClick(window, Qt::Key_R);
+        QCOMPARE(backend.rampMode(), int(Backend::Step));
 
         // A round play button, not one Material insets into a pill.
         auto *button = item(window->contentItem(), "playButton");
