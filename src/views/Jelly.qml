@@ -11,7 +11,8 @@
 // from above on the left, with a soft shine that squashes with it, and
 // holds a few small air bubbles that turn and squash with the gel, so
 // its turning shows. Each hop is thrown with just the speed and gravity
-// to land on time, so at a fast tempo it hops lower.
+// to land on time; and it all runs on a clock kept in step with the
+// beat, so it looks the same at any tempo, only faster or slower.
 
 import QtQuick
 import Tempo
@@ -101,31 +102,22 @@ Item {
     onRadiusChanged: if (xs.length) build(centre().x)
     onFloorYChanged: if (xs.length) build(centre().x)
 
-    // On a beat longer than this the blob waits on the floor, settling,
-    // and springs off for a hop of longestHop in time to land on the
-    // click, rather than drifting through the whole beat as if on the
-    // moon. The wait is at least 0.4 s, long enough to settle: a
-    // shorter one would look like a hiccup.
-    readonly property real longestBeat: 1.2
-    readonly property real longestHop: 0.8
-    // A hop waiting to spring off: where to, how long it is in the air,
-    // and the time until it springs.
-    property var waiting: null
-    // How much firmer the gel is than at a slow tempo: from 75 BPM on,
-    // more the faster the hops come, up to three times, so it has time
-    // to come back between them.
-    property real firm: 1
+    // The blob moves on its own clock, kept in step with the beat: its
+    // hop, squash and wobble are the same at every tempo, as at 80 BPM,
+    // played faster or slower. A beat on its clock is always this long,
+    // in seconds, and its clock runs at this many of its seconds to one
+    // of ours.
+    readonly property real beatTime: 0.75
+    readonly property real pace: beatTime * 1000 / scene.beatMs
 
-    // Throws the blob to land at x in seconds from now.
+    // Throws the blob to land at x a beat from now: in seconds of its
+    // own clock.
     function hop(x, seconds) {
         hopped = true
-        waiting = null
-        firm = Math.max(1, Math.min(3, 0.8 / scene.beatMs * 1000))
         const c = centre()
         const restY = floorY - radius
-        // As high as a steady gravity throws it in that time: the band
-        // at a slow tempo, lower when fast. Gravity is then set to
-        // bring it down on time.
+        // As high as a steady gravity throws it in that time, within
+        // the band. Gravity is then set to bring it down on time.
         // No two hops quite alike: each a little higher or lower, and
         // given a little spin either way, up to 0.6 of a radian
         // over the hop. It still lands on time.
@@ -140,8 +132,8 @@ Item {
             const wobbleX = (xs[i] - oldXs[i]) - (c.x - was.x)
             const wobbleY = (ys[i] - oldYs[i]) - (c.y - was.y)
             const turnX = -spin * (ys[i] - c.y), turnY = spin * (xs[i] - c.x)
-            oldXs[i] = xs[i] - (vx + turnX) * tick - 0.78 / (firm * firm) * wobbleX
-            oldYs[i] = ys[i] - (vy + turnY) * tick - 0.78 / (firm * firm) * wobbleY
+            oldXs[i] = xs[i] - (vx + turnX) * tick - 0.78 * wobbleX
+            oldYs[i] = ys[i] - (vy + turnY) * tick - 0.78 * wobbleY
         }
         moving = true
     }
@@ -169,7 +161,6 @@ Item {
         // properties, or making arrays, in the loops is slow.
         const n = count, xs = jelly.xs, ys = jelly.ys, oldXs = jelly.oldXs, oldYs = jelly.oldYs
         const shape = jelly.shape, floor = floorY, fall = gravity * dt * dt, whole = area
-        const hold = 0.006 * firm * firm, slide = 1 - 0.6 / firm
         const rest = 2 * radius * Math.sin(Math.PI / n)
         const nx = new Float64Array(n), ny = new Float64Array(n)
         const sx = new Float64Array(n), sy = new Float64Array(n)
@@ -202,8 +193,8 @@ Item {
                 for (let i = 0; i < n; ++i) {
                     const gx = cx + shape[i].x * cos - shape[i].y * sin
                     const gy = cy + shape[i].x * sin + shape[i].y * cos
-                    xs[i] += (gx - xs[i]) * hold
-                    ys[i] += (gy - ys[i]) * hold
+                    xs[i] += (gx - xs[i]) * 0.006
+                    ys[i] += (gy - ys[i]) * 0.006
                 }
                 // Its area: jelly can't be squeezed, so where it is
                 // pressed in, the skin is pushed out square to
@@ -255,7 +246,7 @@ Item {
                     if (ys[i] > floor) {
                         ys[i] = floor
                         oldYs[i] = floor
-                        oldXs[i] = xs[i] - (xs[i] - oldXs[i]) * slide
+                        oldXs[i] = xs[i] - (xs[i] - oldXs[i]) * 0.4
                     }
                 }
             }
@@ -274,33 +265,17 @@ Item {
             jelly.accentFlash = (scene.accents >> beat) & 1
             if (jelly.accentFlash && count > 1)
                 flashAnimation.restart()
-            const to = jelly.placeX((beat + 1) % jelly.beats)
-            const seconds = scene.beatMs / 1000
-            if (seconds <= jelly.longestBeat)
-                jelly.hop(to, seconds)
-            else
-                jelly.waiting = { x: to, air: jelly.longestHop, wait: seconds - jelly.longestHop }
+            jelly.hop(jelly.placeX((beat + 1) % jelly.beats), jelly.beatTime)
         }
     }
     Connections {
         target: scene
-        function onPlayingChanged() {
-            // Stopped, a hop waiting to spring off doesn't.
-            jelly.waiting = null
-            jelly.moving = true
-        }
+        function onPlayingChanged() { jelly.moving = true }
     }
     Clock {
         running: scene.playing || jelly.moving
         onAdvanced: ms => {
-            const w = jelly.waiting
-            if (w) {
-                w.wait -= ms / 1000
-                // Springing off late, it is in the air the less.
-                if (w.wait <= 0)
-                    jelly.hop(w.x, Math.max(0.05, w.air + w.wait))
-            }
-            jelly.step(ms / 1000)
+            jelly.step(ms / 1000 * jelly.pace)
             jelly.middleX = jelly.centre().x
             body.requestPaint()
         }
