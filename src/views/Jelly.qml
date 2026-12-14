@@ -101,23 +101,26 @@ Item {
     onRadiusChanged: if (xs.length) build(centre().x)
     onFloorYChanged: if (xs.length) build(centre().x)
 
-    // The longest a hop is in the air: on a longer beat the blob waits
-    // on the floor, settling, and springs off in time to land on the
+    // On a beat longer than this the blob waits on the floor, settling,
+    // and springs off for a hop of longestHop in time to land on the
     // click, rather than drifting through the whole beat as if on the
-    // moon.
+    // moon. The wait is at least 0.4 s, long enough to settle: a
+    // shorter one would look like a hiccup.
+    readonly property real longestBeat: 1.2
     readonly property real longestHop: 0.8
     // A hop waiting to spring off: where to, how long it is in the air,
     // and the time until it springs.
     property var waiting: null
-    // How much firmer the gel is than at a steady tempo: more, the
-    // faster the hops come, so it has time to come back between them.
+    // How much firmer the gel is than at a slow tempo: from 75 BPM on,
+    // more the faster the hops come, up to three times, so it has time
+    // to come back between them.
     property real firm: 1
 
     // Throws the blob to land at x in seconds from now.
     function hop(x, seconds) {
         hopped = true
         waiting = null
-        firm = Math.max(1, Math.min(2.5, 0.5 / seconds))
+        firm = Math.max(1, Math.min(3, 0.8 / scene.beatMs * 1000))
         const c = centre()
         const restY = floorY - radius
         // As high as a steady gravity throws it in that time: the band
@@ -137,8 +140,8 @@ Item {
             const wobbleX = (xs[i] - oldXs[i]) - (c.x - was.x)
             const wobbleY = (ys[i] - oldYs[i]) - (c.y - was.y)
             const turnX = -spin * (ys[i] - c.y), turnY = spin * (xs[i] - c.x)
-            oldXs[i] = xs[i] - (vx + turnX) * tick - 0.78 / firm * wobbleX
-            oldYs[i] = ys[i] - (vy + turnY) * tick - 0.78 / firm * wobbleY
+            oldXs[i] = xs[i] - (vx + turnX) * tick - 0.78 / (firm * firm) * wobbleX
+            oldYs[i] = ys[i] - (vy + turnY) * tick - 0.78 / (firm * firm) * wobbleY
         }
         moving = true
     }
@@ -273,7 +276,7 @@ Item {
                 flashAnimation.restart()
             const to = jelly.placeX((beat + 1) % jelly.beats)
             const seconds = scene.beatMs / 1000
-            if (seconds <= jelly.longestHop)
+            if (seconds <= jelly.longestBeat)
                 jelly.hop(to, seconds)
             else
                 jelly.waiting = { x: to, air: jelly.longestHop, wait: seconds - jelly.longestHop }
