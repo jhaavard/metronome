@@ -145,7 +145,10 @@ ApplicationWindow {
     property int narrowWidth: 0
     function fitToView() {
         const wide = view.item && view.item.wide === true // qmllint disable missing-property
-        if (win.visibility === Window.FullScreen || win.visibility === Window.Maximized)
+        // Hyprland's own word on whether it floats or fills the screen is
+        // what counts (WindowFit); Qt calls a placed floating window
+        // maximized. Full screen, the width is not the window's own.
+        if (win.visibility === Window.FullScreen)
             return
         if (wide && narrowWidth === 0) {
             narrowWidth = win.width
