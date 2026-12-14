@@ -58,7 +58,11 @@ Item {
     readonly property bool playful: act !== ""
     readonly property real nowX: playful ? Math.max(width * 0.25, width / 2 - 200 * zoom) : width / 2
     readonly property real room: Math.max(slot, middleY - slot * 0.45 - scene.clearTop - 10 * zoom)
-    readonly property real slot: Math.max(10 * zoom, Math.min(band * 0.85, 90 * zoom))
+    // In a big window, full screen above all, the numbers grow less than
+    // everything else (two thirds as much at the largest), so a longer
+    // stretch of the tape fits across.
+    readonly property real shrink: 1 / (1 + 0.25 * (zoom - 1))
+    readonly property real slot: Math.max(10 * zoom, Math.min(band * 0.85, 90 * zoom) * shrink)
     readonly property real spacing: slot * 1.15 + (clicks - 1) * slot * 0.5
 
     // The timeline, in beats (BeatTimeline.qml).
