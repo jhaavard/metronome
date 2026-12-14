@@ -695,13 +695,19 @@ ApplicationWindow {
                             radius: 1
                             color: win.tint(0.2)
                         }
+                        // The part played, brightening from the start
+                        // towards the tempo now.
                         Rectangle {
+                            objectName: "rampPlayed"
                             anchors.verticalCenter: parent.verticalCenter
                             width: rampPosition.x + rampPosition.width / 2
                             height: 2
                             radius: 1
-                            color: theme.foreground
-                            opacity: win.inkMid
+                            gradient: Gradient {
+                                orientation: Gradient.Horizontal
+                                GradientStop { position: 0; color: win.tint(0.25) }
+                                GradientStop { position: 1; color: win.tint(win.inkMid) }
+                            }
                         }
                         // Stepwise, a tick where each step lands between the
                         // start and the end, brighter once passed; none when
