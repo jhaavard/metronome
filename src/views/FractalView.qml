@@ -37,23 +37,22 @@ Item {
                                             1 - along + along * Math.cos(2 * Math.PI / sides))
     readonly property int perBeat: Math.max(1, Math.round(Math.log(0.5) / Math.log(shrink)))
 
-    // The timeline, in beats, as in the Polygon view.
-    property real position: 0
-    property int target: 0
-    property real rate: 0
-    property int side: 0
+    // The timeline, in beats (BeatTimeline.qml).
+    BeatTimeline {
+        id: timeline
+        restSide: 0
+    }
+    property alias position: timeline.position
+    property alias target: timeline.target
+    property alias rate: timeline.rate
+    property alias side: timeline.side
     property real flash: 0
 
     function mod(a, b) { return ((a % b) + b) % b }
 
     Connections {
-        target: beatVisualization
-        function onBeatStarted(count) {
-            fractal.side = (backend.beat - 1) % Math.max(1, fractal.beats)
-            if (count <= 1 || fractal.target - fractal.position > 0.5)
-                fractal.position = fractal.target
-            fractal.target = fractal.target + 1
-            fractal.rate = (fractal.target - fractal.position) / beatVisualization.beatMs
+        target: timeline
+        function onClicked(count, afresh) {
             if (!((backend.silentBeats >> (backend.beat - 1)) & 1))
                 flashAnimation.restart()
         }
@@ -61,10 +60,7 @@ Item {
     Connections {
         target: backend
         function onPlayingChanged() {
-            fractal.side = 0
-            fractal.position = 0
-            fractal.target = 0
-            fractal.rate = 0
+            timeline.reset()
             screen.requestPaint()
         }
         function onAccentsChanged() { screen.requestPaint() }
@@ -77,7 +73,7 @@ Item {
     Clock {
         running: backend.playing
         onAdvanced: ms => {
-            fractal.position = Math.min(fractal.target, fractal.position + fractal.rate * ms)
+            timeline.advance(ms)
             screen.requestPaint()
         }
     }

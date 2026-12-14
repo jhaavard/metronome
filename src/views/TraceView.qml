@@ -30,11 +30,14 @@ Item {
     // spike is clear of the edge.
     readonly property real lead: 0.25
 
-    // The timeline, in beats, as in the Polygon view.
-    property real position: 0
-    property int target: 0
-    property real rate: 0
-    property int side: -1
+    // The timeline, in beats (BeatTimeline.qml).
+    BeatTimeline {
+        id: timeline
+    }
+    property alias position: timeline.position
+    property alias target: timeline.target
+    property alias rate: timeline.rate
+    property alias side: timeline.side
     // The line, worked out once for the bar: points across it.
     property var line: []
     property real flash: 0
@@ -113,13 +116,8 @@ Item {
     readonly property real along: mod(side + position - (target - 1) + lead, beats) - lead
 
     Connections {
-        target: beatVisualization
-        function onBeatStarted(count) {
-            trace.side = (backend.beat - 1) % Math.max(1, trace.beats)
-            if (count <= 1 || trace.target - trace.position > 0.5)
-                trace.position = trace.target
-            trace.target = trace.target + 1
-            trace.rate = (trace.target - trace.position) / beatVisualization.beatMs
+        target: timeline
+        function onClicked(count, afresh) {
             const i = backend.beat - 1
             if ((backend.silentBeats >> i) & 1)
                 return
@@ -136,10 +134,7 @@ Item {
                 trace.swept = trace.target > 0 ? 0 : 1
                 trace.settled = 0
             }
-            trace.side = -1
-            trace.position = 0
-            trace.target = 0
-            trace.rate = 0
+            timeline.reset()
         }
         function onAccentsChanged() { trace.rebuild() }
     }
@@ -151,7 +146,7 @@ Item {
         running: backend.playing || trace.flatlining
         onAdvanced: ms => {
             if (backend.playing) {
-                trace.position = Math.min(trace.target, trace.position + trace.rate * ms)
+                timeline.advance(ms)
             } else if (trace.swept < 1) {
                 // Sweeping on at the tempo it stopped at.
                 trace.swept = Math.min(1, trace.swept + ms / (trace.beats * beatVisualization.beatMs))

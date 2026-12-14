@@ -38,15 +38,18 @@ Item {
     property real spinTo: 0
     readonly property real spin: spinTo + (spinFrom - spinTo) * (1 - morph)
 
-    // The timeline, in beats: where the shape is (position), the beat
-    // it is turning towards, and how fast it gets there.
-    property real position: 0
-    property int target: 0
-    property real rate: 0
-    // The side down at the start of the beat now, and of the one
-    // before; at rest the shape has landed on side 0 from side -1.
-    property int side: -1
-    property int lastSide: -1
+    // The timeline, in beats (BeatTimeline.qml): where the shape is
+    // (position), the beat it is turning towards, and how fast it gets
+    // there; and the side down at the start of the beat now, and of the
+    // one before. At rest the shape has landed on side 0 from side -1.
+    BeatTimeline {
+        id: timeline
+    }
+    property alias position: timeline.position
+    property alias target: timeline.target
+    property alias rate: timeline.rate
+    property alias side: timeline.side
+    property alias lastSide: timeline.lastSide
 
     // Where the shape is now, worked out once a frame by refresh():
     // the side it is turning from, how far over it is (0 to 1), and
@@ -172,17 +175,8 @@ Item {
     }
 
     Connections {
-        target: beatVisualization
-        function onBeatStarted(count) {
-            roller.lastSide = roller.side
-            roller.side = (backend.beat - 1) % Math.max(1, roller.beats)
-            // Turn from wherever the shape is to land on the next
-            // beat when it is due; far behind (the first beat, or
-            // after a stall), start this beat afresh.
-            if (count <= 1 || roller.target - roller.position > 0.5)
-                roller.position = roller.target
-            roller.target = roller.target + 1
-            roller.rate = (roller.target - roller.position) / beatVisualization.beatMs
+        target: timeline
+        function onClicked(count, afresh) {
             const i = backend.beat - 1
             roller.flashAccent = (backend.accents >> i) & 1
             roller.flashWeight = (backend.silentBeats >> i) & 1 ? 0 : roller.flashAccent ? 1 : 0.6
@@ -194,18 +188,14 @@ Item {
         function onPlayingChanged() {
             flashAnimation.stop()
             roller.flash = 0
-            roller.side = -1
-            roller.lastSide = -1
-            roller.position = 0
-            roller.target = 0
-            roller.rate = 0
+            timeline.reset()
         }
     }
     // Moves the timeline on every frame, never past the beat it is
     // turning towards.
     Clock {
         running: backend.playing
-        onAdvanced: ms => roller.position = Math.min(roller.target, roller.position + roller.rate * ms)
+        onAdvanced: ms => timeline.advance(ms)
     }
     NumberAnimation {
         id: flashAnimation

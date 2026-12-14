@@ -34,12 +34,14 @@ Item {
     // Room for each beat across the water.
     readonly property real slot: Math.min(width - 60 * win.zoom, 440 * win.zoom) / Math.max(beats, 2)
 
-    // The timeline, in beats, as in the Polygon view.
-    property real position: 0
-    property int target: 0
-    property real rate: 0
-    // The beat the bar was on at the last click (from 0).
-    property int side: -1
+    // The timeline, in beats (BeatTimeline.qml).
+    BeatTimeline {
+        id: timeline
+    }
+    property alias position: timeline.position
+    property alias target: timeline.target
+    property alias rate: timeline.rate
+    property alias side: timeline.side
     // Seconds of motion, for the sinking balls and the splashes.
     property real clock: 0
     property real lastLanding: -10
@@ -152,28 +154,18 @@ Item {
     }
 
     Connections {
-        target: beatVisualization
-        function onBeatStarted(count) {
-            drops.side = (backend.beat - 1) % Math.max(1, drops.beats)
-            if (count <= 1 || drops.target - drops.position > 0.5) {
-                // Landing afresh: this beat's drop is already down.
-                drops.position = drops.target
-                drops.target = drops.target + 1
+        target: timeline
+        function onClicked(count, afresh) {
+            // Landing afresh: this beat's drop is already down.
+            if (afresh)
                 drops.land(0)
-            } else {
-                drops.target = drops.target + 1
-            }
-            drops.rate = (drops.target - drops.position) / beatVisualization.beatMs
         }
     }
     Connections {
         target: backend
         function onPlayingChanged() {
             water.stir()
-            drops.side = -1
-            drops.position = 0
-            drops.target = 0
-            drops.rate = 0
+            timeline.reset()
         }
     }
     // Moves the timeline on, landing every drop it passes; keeps the

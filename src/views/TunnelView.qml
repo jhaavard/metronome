@@ -32,11 +32,14 @@ Item {
     // How far off the furthest frames are, for the rails.
     readonly property real far: scaleAt(ahead + 0.5)
 
-    // The timeline, in beats, as in the Polygon view.
-    property real position: 0
-    property int target: 0
-    property real rate: 0
-    property int side: -1
+    // The timeline, in beats (BeatTimeline.qml).
+    BeatTimeline {
+        id: timeline
+    }
+    property alias position: timeline.position
+    property alias target: timeline.target
+    property alias rate: timeline.rate
+    property alias side: timeline.side
 
     // The frames in sight, worked out each frame by update(), the
     // furthest first, and the gate's flash.
@@ -95,22 +98,9 @@ Item {
     }
 
     Connections {
-        target: beatVisualization
-        function onBeatStarted(count) {
-            tunnel.side = (backend.beat - 1) % Math.max(1, tunnel.beats)
-            if (count <= 1 || tunnel.target - tunnel.position > 0.5)
-                tunnel.position = tunnel.target
-            tunnel.target = tunnel.target + 1
-            tunnel.rate = (tunnel.target - tunnel.position) / beatVisualization.beatMs
-        }
-    }
-    Connections {
         target: backend
         function onPlayingChanged() {
-            tunnel.side = -1
-            tunnel.position = 0
-            tunnel.target = 0
-            tunnel.rate = 0
+            timeline.reset()
             tunnel.update()
         }
         function onAccentsChanged() { tunnel.update() }
@@ -118,7 +108,7 @@ Item {
     Clock {
         running: backend.playing
         onAdvanced: ms => {
-            tunnel.position = Math.min(tunnel.target, tunnel.position + tunnel.rate * ms)
+            timeline.advance(ms)
             tunnel.update()
         }
     }
