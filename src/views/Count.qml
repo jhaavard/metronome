@@ -116,7 +116,7 @@ Item {
                 // the text colour fills it.
                 readonly property color fillColour: counter.scene.light ? counter.scene.foreground : "white"
                 opacity: place.silent ? 0.35 : 0.6 + 0.4 * place.near
-                scale: 0.6 + 0.4 * place.near
+                scale: 0.87 + 0.13 * place.near
                 // Both the outline and the fill are drawn from the glyphs'
                 // own outline, so they line up; centred by its bounds.
                 Shape {
