@@ -9,6 +9,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -332,6 +333,38 @@ private slots:
         backend.tapAt(6000);
         backend.tapAt(7000);
         QCOMPARE(backend.startBpm(), 60);
+    }
+
+    // The Drops water stays calm under a minute of landings and frames of
+    // uneven length (uneven steps once fed it energy until it blew up), and
+    // settles once they stop.
+    void waterStaysBoundedAndSettles() {
+        WaterLine water;
+        water.setZoom(1.3);
+        water.setWidth(1400);
+        water.setHeight(40);
+        QRandomGenerator random(1);
+        const auto highest = [&] {
+            double most = 0;
+            for (int x = 0; x <= 1400; x += 2)
+                most = std::max(most, std::abs(water.levelAt(x)));
+            return most;
+        };
+        for (int frame = 0; frame < 3600; ++frame) {
+            if (frame % 11 == 0)
+                water.push(400 + random.bounded(600), 1.4);
+            if (frame % 3 == 0)
+                water.push(400 + random.bounded(600), 0.12);
+            water.flow((5 + random.bounded(30)) / 1000.0);
+            if (frame % 60 == 0) {
+                const double most = highest();
+                QVERIFY2(std::isfinite(most) && most < 40, qPrintable(QString::number(most)));
+            }
+        }
+        for (int frame = 0; frame < 60 * 30 && water.stirring(); ++frame)
+            water.flow(1.0 / 60);
+        QVERIFY(!water.stirring());
+        QVERIFY(highest() < 0.05);
     }
 
     // The view was once kept by its number, in a list that has since
