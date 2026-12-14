@@ -110,17 +110,22 @@ Item {
         // As high as a steady gravity throws it in a beat: the band
         // at a slow tempo, lower when fast. Gravity is then set to
         // bring it down on time.
-        const height = Math.min(rise, 2400 * scene.zoom * seconds * seconds / 8)
+        // No two hops quite alike: each a little higher or lower, and
+        // given a little spin either way, up to 0.6 of a radian
+        // over the hop. It still lands on time.
+        const height = Math.min(rise, 2400 * scene.zoom * seconds * seconds / 8) * (0.88 + 0.14 * Math.random())
         gravity = 8 * height / (seconds * seconds)
         const vx = (x - c.x) / seconds
         const vy = (restY - c.y - gravity * seconds * seconds / 2) / seconds
+        const spin = (2 * Math.random() - 1) * 0.6 / seconds
         const was = centreOld()
         for (let i = 0; i < count; ++i) {
             // Keep a little of each point's own wobble.
             const wobbleX = (xs[i] - oldXs[i]) - (c.x - was.x)
             const wobbleY = (ys[i] - oldYs[i]) - (c.y - was.y)
-            oldXs[i] = xs[i] - vx * tick - 0.78 * wobbleX
-            oldYs[i] = ys[i] - vy * tick - 0.78 * wobbleY
+            const turnX = -spin * (ys[i] - c.y), turnY = spin * (xs[i] - c.x)
+            oldXs[i] = xs[i] - (vx + turnX) * tick - 0.78 * wobbleX
+            oldYs[i] = ys[i] - (vy + turnY) * tick - 0.78 * wobbleY
         }
         moving = true
     }
