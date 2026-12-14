@@ -8,6 +8,7 @@
   "%1 left": "%1 left",
   "%1 on, %2 off": "%1 on, %2 off",
   "%1 → %2 BPM": "%1 → %2 BPM",
+  "%1: %2": "%1: %2",
   "%Ln bars": {
     "one": "%Ln bar",
     "other": "%Ln bars"

@@ -806,6 +806,37 @@ private slots:
     // after, by asking Hyprland: resized, and moved by half the change so
     // its middle stays put. An older Hyprland that refuses the Lua form
     // gets the older one; a tiled window is left to the layout.
+    // Each output delays its sound by its own amount, so the visual sync
+    // set on one is kept for it, comes back when the clicks return to it,
+    // and is saved; an output never set takes the setting from before.
+    void visualSyncIsKeptForEachOutput() {
+        const QString file = settingsFile();
+        {
+            Backend backend(file);
+            QSignalSpy switched(&backend, &Backend::outputChanged);
+            backend.useOutput("bluez_output.1", "JBL Charge 5");
+            QCOMPARE(switched.count(), 0);
+            backend.nudgeVisualOffset(30);
+            QCOMPARE(backend.visualOffset(), 30);
+
+            backend.useOutput("hdmi-stereo", "Screen");
+            QCOMPARE(switched.count(), 1);
+            QCOMPARE(backend.outputName(), QString("Screen"));
+            QCOMPARE(backend.visualOffset(), 0);
+            backend.nudgeVisualOffset(-45);
+
+            backend.useOutput("bluez_output.1", "JBL Charge 5");
+            QCOMPARE(backend.visualOffset(), 30);
+        } // Saved as it closes.
+        Backend backend(file);
+        backend.useOutput("hdmi-stereo", "Screen");
+        QCOMPARE(backend.visualOffset(), -45);
+        backend.useOutput("bluez_output.1", "JBL Charge 5");
+        QCOMPARE(backend.visualOffset(), 30);
+        backend.useOutput("usb", "Headphones");
+        QCOMPARE(backend.visualOffset(), 0);
+    }
+
     void windowFitsTheViewThroughHyprland() {
         QTemporaryDir dir;
         const QString command = dir.filePath("hyprctl");

@@ -384,6 +384,14 @@ Backend::Backend(const QString &settingsFile, QObject *parent) : QObject(parent)
     m_muted = current.value(QStringLiteral("muted"), false).toBool();
     m_view = viewFromSettings(current);
     m_visualOffset = std::clamp(current.value(QStringLiteral("visualOffset"), 0).toInt(), -200, 200);
+    m_defaultVisualOffset = m_visualOffset;
+    // The sync for each output, by its id (encoded, as an id may hold
+    // characters a settings key cannot).
+    stored->beginGroup(QStringLiteral("visualSync"));
+    for (const QString &key : stored->childKeys())
+        m_visualOffsets.insert(QByteArray::fromBase64(key.toLatin1(), QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals),
+                               std::clamp(stored->value(key).toInt(), -200, 200));
+    stored->endGroup();
     stored.reset();
 
     m_saveTimer.setSingleShot(true);
@@ -476,7 +484,13 @@ void Backend::saveSettings() {
     stored->remove(QStringLiteral("sound"));
     stored->setValue(QStringLiteral("view"), m_view);
     stored->remove(QStringLiteral("visualization"));
-    stored->setValue(QStringLiteral("visualOffset"), m_visualOffset);
+    stored->setValue(QStringLiteral("visualOffset"), m_defaultVisualOffset);
+    stored->endGroup();
+    stored->beginGroup(QStringLiteral("visualSync"));
+    stored->remove(QString());
+    for (auto it = m_visualOffsets.cbegin(); it != m_visualOffsets.cend(); ++it)
+        stored->setValue(QString::fromLatin1(it.key().toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)),
+                         it.value());
     stored->endGroup();
 }
 
@@ -646,6 +660,12 @@ void Backend::setVisualOffset(int ms) {
     if (m_visualOffset == ms)
         return;
     m_visualOffset = ms;
+    // Kept for the output playing now, or for any output when there is
+    // none to tell.
+    if (m_deviceId.isEmpty())
+        m_defaultVisualOffset = ms;
+    else
+        m_visualOffsets.insert(m_deviceId, ms);
     emit visualOffsetChanged();
     m_saveTimer.start();
 }
@@ -909,7 +929,7 @@ void Backend::openAudio() {
     if (m_audioSource && format != m_format)
         m_audioSource.reset();
     m_format = format;
-    m_deviceId = device.id();
+    useOutput(device.id(), device.description());
 
     m_sink = new QAudioSink(device, m_format, this);
     applyVolume();
@@ -928,6 +948,23 @@ void Backend::openAudio() {
     setAudioFailed(false);
     // What the output holds before it is heard.
     m_latencyMs = std::clamp<qint64>(m_format.durationForBytes(m_sink->bufferSize()) / 1000, 0, 400);
+}
+
+// The clicks play on this output now: its own sync comes back, and its
+// name is said when it is a change from another.
+void Backend::useOutput(const QByteArray &id, const QString &name) {
+    m_deviceId = id;
+    const int offset = m_visualOffsets.value(id, m_defaultVisualOffset);
+    if (offset != m_visualOffset) {
+        m_visualOffset = offset;
+        emit visualOffsetChanged();
+    }
+    if (name != m_outputName) {
+        const bool switched = !m_outputName.isEmpty();
+        m_outputName = name;
+        if (switched)
+            emit outputChanged();
+    }
 }
 
 void Backend::closeAudio() {

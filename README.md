@@ -42,7 +42,7 @@ P opens nine preset slots. Saving to one (its disk icon, or Ctrl+1–9) asks for
 | P | Show or hide presets (1–9 loads a slot, Ctrl+1–9 saves to it, while they are open) |
 | G | Toggle glass background |
 | F | Toggle full screen |
-| Ctrl+← → | Move the beats on screen 5 ms earlier or later, if they look off from the clicks |
+| Ctrl+← → | Move the beats on screen 5 ms earlier or later, if they look off from the clicks; kept for each audio output, as a Bluetooth speaker lags far more than a screen's |
 | H | Show or hide the shortcuts |
 | Q | Quit |
 

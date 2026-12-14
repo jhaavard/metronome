@@ -4,6 +4,7 @@
 #include <QAudioSink>
 #include <QByteArray>
 #include <QElapsedTimer>
+#include <QHash>
 #include <QObject>
 #include <QVariantMap>
 #include <QTimer>
@@ -140,6 +141,8 @@ class Backend : public QObject {
     Q_PROPERTY(QStringList views READ views CONSTANT)
     Q_PROPERTY(bool audioFailed READ audioFailed NOTIFY audioFailedChanged)
     Q_PROPERTY(int visualOffset READ visualOffset NOTIFY visualOffsetChanged)
+    // The output the clicks play on, by name; changed when it switches.
+    Q_PROPERTY(QString outputName READ outputName NOTIFY outputChanged)
     Q_PROPERTY(int rampEnd READ rampEnd NOTIFY rampEndChanged)
     Q_PROPERTY(int presetSlots READ presetSlots CONSTANT)
     Q_PROPERTY(int presetRevision READ presetRevision NOTIFY presetsChanged)
@@ -192,6 +195,7 @@ public:
     int rampEnd() const { return m_config.rampEnd; }
     // Milliseconds the beats on screen are moved against the clicks: positive later.
     int visualOffset() const { return m_visualOffset; }
+    QString outputName() const { return m_outputName; }
     int presetSlots() const { return static_cast<int>(m_presets.size()); }
     int presetRevision() const { return m_presetRevision; }
     int configRevision() const { return m_configRevision; }
@@ -242,6 +246,9 @@ public:
     Q_INVOKABLE void nudgeSubdivision(int delta);
     Q_INVOKABLE void nudgeVolume(int delta);
     Q_INVOKABLE void nudgeVisualOffset(int delta);
+    // The clicks are on this output now (its id and name), as the audio
+    // opens on it; the tests call it without a device.
+    void useOutput(const QByteArray &id, const QString &name);
     Q_INVOKABLE QVariantMap preset(int slot) const;
     Q_INVOKABLE void savePreset(int slot);
     Q_INVOKABLE void deletePreset(int slot);
@@ -283,6 +290,8 @@ signals:
     void silentBarChanged();
     void mutedChanged();
     void visualOffsetChanged();
+    // The clicks moved to another output (not when the first one opens).
+    void outputChanged();
 
 private:
     std::unique_ptr<QSettings> settings() const;
@@ -335,6 +344,14 @@ private:
     QList<Rendered> m_rendered;
     qint64 m_latencyMs = 0;
     int m_visualOffset = 0;
+    // Each output delays its sound by its own amount, which nothing tells
+    // the app (a Bluetooth speaker far more than a screen's), so the sync
+    // set for each is kept by the output's id and comes back with it. An
+    // output never set takes the last setting from before outputs were
+    // told apart.
+    QHash<QByteArray, int> m_visualOffsets;
+    int m_defaultVisualOffset = 0;
+    QString m_outputName;
 
     QTimer m_timer;
     QTimer m_saveTimer;

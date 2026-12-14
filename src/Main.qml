@@ -159,6 +159,13 @@ ApplicationWindow {
         }
     }
 
+    // How the beats on screen are set against the clicks.
+    function syncLabel() {
+        const ms = backend.visualOffset
+        return ms === 0 ? qsTr("Beats in time with the clicks")
+             : ms > 0 ? qsTr("Beats %1 ms later").arg(ms) : qsTr("Beats %1 ms earlier").arg(-ms)
+    }
+
     function toggleFullScreen() {
         if (win.visibility === Window.FullScreen)
             win.showNormal()
@@ -183,11 +190,10 @@ ApplicationWindow {
             win.notify(backend.gapMute > 0 ? qsTr("Gap: %1 bars on, %2 off").arg(backend.gapPlay).arg(backend.gapMute)
                                            : qsTr("Gap off"))
         }
-        function onVisualOffsetChanged() {
-            const ms = backend.visualOffset
-            win.notify(ms === 0 ? qsTr("Beats in time with the clicks")
-                       : ms > 0 ? qsTr("Beats %1 ms later").arg(ms) : qsTr("Beats %1 ms earlier").arg(-ms))
-        }
+        function onVisualOffsetChanged() { win.notify(win.syncLabel()) }
+        // Another output: its name, and the sync kept for it, which
+        // Ctrl+arrows set for it alone.
+        function onOutputChanged() { win.notify(qsTr("%1: %2").arg(backend.outputName).arg(win.syncLabel())) }
         function onTapped(count) { win.notify(qsTr("Tap %1").arg(count)) }
         function onRampFinished() { win.notify(qsTr("Reached %1 BPM").arg(backend.endBpm)) }
     }
