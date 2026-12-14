@@ -1,0 +1,274 @@
+// Trace: the bar as a heart monitor's sweep. A cursor crosses the screen
+// once a bar, drawing a glowing line in which every click is a beat of a
+// heart: a tall spike on a beat, taller and in the accent colour on an
+// accent, a small blip between beats, and nothing on a silent beat.
+// Behind the cursor the line fades like a screen's afterglow; ahead of
+// it is the last bar, dimmer, so the next spike is in sight before the
+// cursor reaches it. A dot rides the line and leaps on each click.
+// Stopped, it flatlines: the cursor sweeps on once more, drawing a flat
+// line over the last beats, then the screen settles, flat and dim.
+//
+// The cursor follows the same steered timeline as the Polygon and the
+// Drops.
+
+import QtQuick
+
+Item {
+    id: trace
+    readonly property int beats: backend.beatsPerBar
+    readonly property int clicks: Math.max(1, backend.subdivision)
+    readonly property real start: (width - span) / 2
+    readonly property real span: width - 48 * win.zoom
+    // An accented spike reaches the top of the band, the dip after
+    // a spike the bottom.
+    readonly property real amp: Math.max(0.2, (beatVisualization.bandBottom - beatVisualization.bandTop) / 52)
+    readonly property real level: beatVisualization.bandTop + 40 * amp
+    onLevelChanged: rebuild()
+    onAmpChanged: rebuild()
+    onSpanChanged: rebuild()
+    // The sweep wraps a quarter beat before beat 1, so beat 1's
+    // spike is clear of the edge.
+    readonly property real lead: 0.25
+
+    // The timeline, in beats, as in the Polygon view.
+    property real position: 0
+    property int target: 0
+    property real rate: 0
+    property int side: -1
+    // The line, worked out once for the bar: points across it.
+    property var line: []
+    property real flash: 0
+    property bool flashAccent: false
+    // Flatlining after Stop: where the cursor was when it stopped
+    // (a share of the way across), how much of the screen it has
+    // swept flat since, and how far the screen has settled after.
+    property real stopCursor: 0
+    property real swept: 1
+    property real settled: 1
+    readonly property bool flatlining: !backend.playing && settled < 1
+    // The cursor, a share of the way across.
+    function cursorNow() {
+        return backend.playing ? (along + lead) / beats : mod(stopCursor + swept, 1)
+    }
+    // Whether a share of the way across has been swept flat.
+    function isFlat(at) {
+        if (backend.playing)
+            return false
+        if (swept >= 1)
+            return true
+        return mod(at - stopCursor, 1) < swept
+    }
+
+    onBeatsChanged: {
+        side = -1   // The next click is beat 1.
+        rebuild()
+    }
+    onClicksChanged: rebuild()
+    onWidthChanged: rebuild()
+    Component.onCompleted: rebuild()
+    Connections {
+        target: win
+        function onZoomChanged() { trace.rebuild() }
+    }
+
+    function mod(a, b) { return ((a % b) + b) % b }
+    function gauss(t, at, width) { return Math.exp(-((t - at) / width) * ((t - at) / width)) }
+    // A heartbeat, t beats from its click: a small dip, the spike, a
+    // dip below the line, and a slow swell after.
+    function heartbeat(t) {
+        return -0.12 * gauss(t, -0.045, 0.02) + gauss(t, 0, 0.022)
+               - 0.28 * gauss(t, 0.055, 0.024) + 0.14 * gauss(t, 0.3, 0.08)
+    }
+    function blip(t) { return gauss(t, 0, 0.016) }
+    // How high the line is at a place in the bar (in beats from the
+    // start of beat 1), from every click near it, a bar either side too.
+    function rise(along) {
+        const z = amp
+        let y = 0
+        for (let j = -1; j <= beats; ++j) {
+            const beat = mod(j, beats)
+            const t = along - j
+            if (t > -0.2 && t < 0.6 && !((backend.silentBeats >> beat) & 1))
+                y += ((backend.accents >> beat) & 1 ? 40 : 30) * z * heartbeat(t)
+            for (let k = 1; k < clicks; ++k) {
+                const u = t - k / clicks
+                if (u > -0.08 && u < 0.08)
+                    y += 9 * z * blip(u)
+            }
+        }
+        return y
+    }
+    function xAt(along) { return start + (along + lead) / beats * span }
+    function rebuild() {
+        const points = []
+        const step = 1.2 * win.zoom
+        for (let x = 0; x <= span; x += step) {
+            const along = x / span * beats - lead
+            points.push({ x: start + x, y: level - rise(along) })
+        }
+        line = points
+        screen.requestPaint()
+    }
+    // Where the cursor is in the bar, in beats from beat 1.
+    readonly property real along: mod(side + position - (target - 1) + lead, beats) - lead
+
+    Connections {
+        target: beatVisualization
+        function onBeatStarted(count) {
+            trace.side = (backend.beat - 1) % Math.max(1, trace.beats)
+            if (count <= 1 || trace.target - trace.position > 0.5)
+                trace.position = trace.target
+            trace.target = trace.target + 1
+            trace.rate = (trace.target - trace.position) / beatVisualization.beatMs
+            const i = backend.beat - 1
+            if ((backend.silentBeats >> i) & 1)
+                return
+            trace.flashAccent = (backend.accents >> i) & 1
+            flashAnimation.restart()
+        }
+    }
+    Connections {
+        target: backend
+        function onPlayingChanged() {
+            if (!backend.playing) {
+                // Flatline from where the cursor is now.
+                trace.stopCursor = trace.target > 0 ? trace.mod((trace.along + trace.lead) / trace.beats, 1) : 0
+                trace.swept = trace.target > 0 ? 0 : 1
+                trace.settled = 0
+            }
+            trace.side = -1
+            trace.position = 0
+            trace.target = 0
+            trace.rate = 0
+        }
+        function onAccentsChanged() { trace.rebuild() }
+    }
+    Connections {
+        target: theme
+        function onChanged() { screen.requestPaint() }
+    }
+    Clock {
+        running: backend.playing || trace.flatlining
+        onAdvanced: ms => {
+            if (backend.playing) {
+                trace.position = Math.min(trace.target, trace.position + trace.rate * ms)
+            } else if (trace.swept < 1) {
+                // Sweeping on at the tempo it stopped at.
+                trace.swept = Math.min(1, trace.swept + ms / (trace.beats * beatVisualization.beatMs))
+            } else {
+                trace.settled = Math.min(1, trace.settled + ms / 700)
+            }
+        }
+    }
+    NumberAnimation {
+        id: flashAnimation
+        target: trace; property: "flash"; from: 1; to: 0
+        duration: Math.min(450, beatVisualization.beatMs * 0.8)
+        easing.type: Easing.OutCubic
+    }
+
+    // The screen: the line, drawn once for the bar, at full
+    // strength, and the flat line it becomes after Stop; a shader
+    // lights them by the sweep each frame, so nothing is redrawn as
+    // the cursor moves.
+    Item {
+        id: screen
+        readonly property real margin: 6 * win.zoom
+        y: beatVisualization.bandTop - margin
+        width: parent.width
+        height: Math.max(1, beatVisualization.bandBottom - beatVisualization.bandTop + 2 * margin)
+        function requestPaint() {
+            lineArt.requestPaint()
+            flatArt.requestPaint()
+        }
+        // A line through points: a soft wide glow, then the line itself.
+        function stroke(context, points, from, to, colour) {
+            context.beginPath()
+            for (let i = from; i <= to; ++i)
+                context.lineTo(points[i].x, points[i].y - y)
+            context.lineJoin = "round"
+            context.lineCap = "round"
+            context.lineWidth = 5 * win.zoom
+            context.strokeStyle = Qt.rgba(colour.r, colour.g, colour.b, 0.16)
+            context.stroke()
+            context.lineWidth = 1.7 * win.zoom
+            context.strokeStyle = colour
+            context.stroke()
+        }
+        Canvas {
+            id: lineArt
+            anchors.fill: parent
+            visible: false
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+            onPaint: {
+                const context = getContext("2d")
+                context.clearRect(0, 0, width, height)
+                const points = trace.line
+                if (points.length < 2)
+                    return
+                screen.stroke(context, points, 0, points.length - 1, theme.foreground)
+                // Accented beats' spikes again, in the accent colour.
+                const perBeat = (points.length - 1) / trace.beats
+                for (let j = 0; j < trace.beats; ++j) {
+                    if (!((backend.accents >> j) & 1) || ((backend.silentBeats >> j) & 1))
+                        continue
+                    const centre = (j + trace.lead) * perBeat
+                    screen.stroke(context, points, Math.max(0, Math.floor(centre - 0.09 * perBeat)),
+                                  Math.min(points.length - 1, Math.ceil(centre + 0.11 * perBeat)), theme.accent)
+                }
+            }
+        }
+        Canvas {
+            id: flatArt
+            anchors.fill: parent
+            visible: false
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+            onPaint: {
+                const context = getContext("2d")
+                context.clearRect(0, 0, width, height)
+                const level = trace.level
+                screen.stroke(context, [{ x: trace.start, y: level }, { x: trace.start + trace.span, y: level }],
+                              0, 1, theme.foreground)
+            }
+        }
+        ShaderEffect {
+            anchors.fill: parent
+            property var line: ShaderEffectSource { sourceItem: lineArt; hideSource: true }
+            property var flatLine: ShaderEffectSource { sourceItem: flatArt; hideSource: true }
+            property real start: trace.start / Math.max(1, width)
+            property real span: trace.span / Math.max(1, width)
+            property real cursor: trace.cursorNow()
+            property real gap: 9 * win.zoom / Math.max(1, trace.span)
+            property real playing: backend.playing ? 1 : 0
+            property real settle: trace.swept < 1 ? 0 : trace.settled
+            property real stopCursor: trace.stopCursor
+            property real swept: trace.swept
+            fragmentShader: "qrc:/shaders/trace.frag.qsb"
+        }
+    }
+
+    // The dot on the line at the cursor, with a halo that swells on a click.
+    Rectangle {
+        id: halo
+        visible: backend.playing
+        width: (8 + 18 * trace.flash) * win.zoom
+        height: width
+        radius: width / 2
+        x: dot.x + dot.width / 2 - width / 2
+        y: dot.y + dot.height / 2 - height / 2
+        color: trace.flashAccent ? theme.accent : theme.foreground
+        opacity: 0.35 * trace.flash
+    }
+    Rectangle {
+        id: dot
+        visible: backend.playing || trace.swept < 1
+        width: 6 * win.zoom
+        height: width
+        radius: width / 2
+        x: (backend.playing ? trace.xAt(trace.along) : trace.start + trace.mod(trace.stopCursor + trace.swept, 1) * trace.span) - width / 2
+        y: (backend.playing ? trace.level - trace.rise(trace.along) : trace.level) - height / 2
+        color: theme.foreground
+    }
+}

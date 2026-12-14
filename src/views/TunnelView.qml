@@ -1,0 +1,205 @@
+// Tunnel: flying down a tunnel where every click is a frame rushing
+// toward you. A fixed gate stands at the front; each click's frame
+// starts deep in the tunnel, speeds up as perspective brings it near,
+// and locks into the gate as it sounds, then flies past and fades. A
+// bar's worth is in sight ahead: a beat's frame carries its number,
+// an accented one is in the accent colour, a silent one faint, and the
+// clicks between beats are thin frames. Frames further off are turned a
+// little, so the tunnel spirals and each one untwists into line with
+// the gate as it lands. The gate flashes on each beat. Unlike the
+// other scenes, the tunnel fills the whole window: the gate runs just
+// inside its edges, and every frame has the window's shape.
+//
+// It follows the same steered timeline as the other moving views.
+
+import QtQuick
+
+Item {
+    id: tunnel
+    readonly property int beats: backend.beatsPerBar
+    readonly property int clicks: Math.max(1, backend.subdivision)
+    readonly property real cx: width / 2
+    readonly property real cy: height / 2
+    // Half the gate's width and height, just inside the window; the
+    // smaller of the two; and the width of a beat's frame.
+    readonly property real gateX: Math.max(20 * win.zoom, width / 2 - 12 * win.zoom)
+    readonly property real gateY: Math.max(20 * win.zoom, height / 2 - 12 * win.zoom)
+    readonly property real gate: Math.min(gateX, gateY)
+    readonly property real line: Math.max(1.4 * win.zoom, gate / 70)
+    readonly property real corner: gate * 0.1
+    // How many beats ahead are in sight: about a bar.
+    readonly property int ahead: Math.max(3, Math.min(6, beats))
+    // How far off the furthest frames are, for the rails.
+    readonly property real far: scaleAt(ahead + 0.5)
+
+    // The timeline, in beats, as in the Polygon view.
+    property real position: 0
+    property int target: 0
+    property real rate: 0
+    property int side: -1
+
+    // The frames in sight, worked out each frame by update(), the
+    // furthest first, and the gate's flash.
+    property var frames: []
+    property real gateFlash: 0
+    property bool gateAccent: false
+
+    onBeatsChanged: {
+        side = -1   // The next click is beat 1.
+        update()
+    }
+    onClicksChanged: update()
+    Component.onCompleted: update()
+
+    function mod(a, b) { return ((a % b) + b) % b }
+    // How big a frame is, some beats before (or after) it lands:
+    // shrinking into the distance ahead, growing as it flies past.
+    function scaleAt(before) { return before >= 0 ? 1 / (1 + 0.7 * before) : 1 - before * 1.3 }
+
+    function update() {
+        const playing = backend.playing
+        const n = beats
+        // Where the timeline is, from the click that began this beat.
+        const now = playing ? position - (target - 1) : 0
+        const first = playing ? side : 0
+        const list = []
+        const lastClick = Math.ceil((ahead + 0.5 + now) * clicks)
+        for (let m = Math.floor((now - 0.25) * clicks); m <= lastClick; ++m) {
+            const before = m / clicks - now
+            if (before < -0.25 || before > ahead + 0.5)
+                continue
+            const onBeat = mod(m, clicks) === 0
+            const beat = mod(first + Math.floor(m / clicks), n)
+            const accented = onBeat && ((backend.accents >> beat) & 1)
+            const silent = onBeat && ((backend.silentBeats >> beat) & 1)
+            const s = scaleAt(before)
+            // Faint far off, bright near, fading as it flies past.
+            const nearness = before >= 0 ? Math.pow(s, 1.6) : Math.max(0, 1 + before / 0.25)
+            const strength = !onBeat ? 0.45 : silent ? 0.35 : 1
+            list.push({
+                before: before, scale: s, beat: beat, onBeat: onBeat, accented: accented,
+                opacity: nearness * strength * (playing ? 1 : 0.7),
+                turn: Math.max(0, before) * 20,
+                width: (onBeat ? (accented ? 1.5 : 1) : 0.45) * line * Math.max(0.5, s),
+                numbered: onBeat && before > 0.02
+            })
+        }
+        list.sort((a, b) => b.before - a.before)
+        frames = list
+        // The gate flashes as a beat lands in it.
+        const landed = mod(first + Math.floor(now + 1e-6), n)
+        const since = now - Math.floor(now + 1e-6)
+        const silentNow = (backend.silentBeats >> landed) & 1
+        gateFlash = playing && !silentNow ? Math.exp(-since * beatVisualization.beatMs / 200) : 0
+        gateAccent = (backend.accents >> landed) & 1
+    }
+
+    Connections {
+        target: beatVisualization
+        function onBeatStarted(count) {
+            tunnel.side = (backend.beat - 1) % Math.max(1, tunnel.beats)
+            if (count <= 1 || tunnel.target - tunnel.position > 0.5)
+                tunnel.position = tunnel.target
+            tunnel.target = tunnel.target + 1
+            tunnel.rate = (tunnel.target - tunnel.position) / beatVisualization.beatMs
+        }
+    }
+    Connections {
+        target: backend
+        function onPlayingChanged() {
+            tunnel.side = -1
+            tunnel.position = 0
+            tunnel.target = 0
+            tunnel.rate = 0
+            tunnel.update()
+        }
+        function onAccentsChanged() { tunnel.update() }
+    }
+    Clock {
+        running: backend.playing
+        onAdvanced: ms => {
+            tunnel.position = Math.min(tunnel.target, tunnel.position + tunnel.rate * ms)
+            tunnel.update()
+        }
+    }
+
+    // Drawn with items rather than a canvas, so nothing is painted
+    // on the processor: each frame only moves, sizes and turns them.
+
+    // The rails: from the gate's corners into the distance.
+    Repeater {
+        model: 4
+        Rectangle {
+            readonly property real sx: index === 0 || index === 3 ? -1 : 1
+            readonly property real sy: index < 2 ? -1 : 1
+            readonly property real fromX: tunnel.cx + sx * tunnel.gateX
+            readonly property real fromY: tunnel.cy + sy * tunnel.gateY
+            readonly property real toX: tunnel.cx + sx * tunnel.gateX * tunnel.far
+            readonly property real toY: tunnel.cy + sy * tunnel.gateY * tunnel.far
+            x: fromX
+            y: fromY - height / 2
+            width: Math.hypot(toX - fromX, toY - fromY)
+            height: 1 * win.zoom
+            transformOrigin: Item.Left
+            rotation: Math.atan2(toY - fromY, toX - fromX) * 180 / Math.PI
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: win.tint(0.14) }
+                GradientStop { position: 1; color: win.tint(0) }
+            }
+        }
+    }
+
+    // The frames, enough for a bar ahead at the finest clicks.
+    Repeater {
+        model: 7 * 6 + 2
+        Item {
+            readonly property var frame: tunnel.frames[index] || null
+            visible: frame !== null && frame.opacity > 0.01
+            x: tunnel.cx
+            y: tunnel.cy
+            rotation: frame ? frame.turn : 0
+            opacity: frame ? frame.opacity : 0
+            Rectangle {
+                readonly property real halfX: frame ? tunnel.gateX * frame.scale : 0
+                readonly property real halfY: frame ? tunnel.gateY * frame.scale : 0
+                x: -halfX
+                y: -halfY
+                width: 2 * halfX
+                height: 2 * halfY
+                radius: frame ? tunnel.corner * frame.scale : 0
+                color: "transparent"
+                border.width: frame ? frame.width : 0
+                border.color: frame && frame.accented ? theme.accent : theme.foreground
+                antialiasing: true
+                // A beat's frame carries its number, top left inside.
+                Text {
+                    visible: frame !== null && frame.numbered
+                    x: tunnel.gate * 0.07 * (frame ? frame.scale : 0)
+                    y: tunnel.gate * 0.06 * (frame ? frame.scale : 0)
+                    transformOrigin: Item.TopLeft
+                    scale: frame ? frame.scale : 1
+                    text: frame ? frame.beat + 1 : ""
+                    color: frame && frame.accented ? theme.accent : theme.foreground
+                    font.pixelSize: Math.max(1, Math.round(tunnel.gate * 0.14))
+                    font.bold: true
+                }
+            }
+        }
+    }
+
+    // The gate, flashing as a beat lands in it.
+    Rectangle {
+        readonly property real grow: 1 + 0.035 * tunnel.gateFlash
+        x: tunnel.cx - tunnel.gateX * grow
+        y: tunnel.cy - tunnel.gateY * grow
+        width: 2 * tunnel.gateX * grow
+        height: 2 * tunnel.gateY * grow
+        radius: tunnel.corner * grow
+        color: "transparent"
+        border.width: (0.7 + 1.1 * tunnel.gateFlash) * tunnel.line
+        border.color: tunnel.gateFlash > 0.05 && tunnel.gateAccent ? theme.accent : theme.foreground
+        opacity: 0.22 + 0.6 * tunnel.gateFlash
+        antialiasing: true
+    }
+}
