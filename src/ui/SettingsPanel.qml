@@ -11,11 +11,28 @@ Panel {
     id: settingsPanel
     objectName: "settingsPanel"
 
-    // A word to click, bright when it is the one chosen.
+    // A word to click, bright when it is the one chosen. Tab reaches it,
+    // ringed while it has the keyboard, and Space or Enter picks it.
     component Choice: Label {
         id: choice
         property bool chosen: false
         signal picked
+        activeFocusOnTab: true
+        Keys.onSpacePressed: picked()
+        Keys.onReturnPressed: picked()
+        Keys.onEnterPressed: picked()
+        Rectangle {
+            // Round the word, not the whole cell it may fill.
+            x: -6
+            y: -4
+            width: Math.min(choice.contentWidth, choice.width) + 12
+            height: choice.height + 8
+            visible: choice.activeFocus
+            color: "transparent"
+            border.color: theme.accent
+            border.width: 1
+            radius: Math.min(4, theme.radius)
+        }
         color: theme.foreground
         opacity: chosen ? Style.inkHigh : choiceArea.containsMouse ? Style.inkMid + 0.15 : Style.inkMid
         font.pixelSize: Style.textM
@@ -127,7 +144,7 @@ Panel {
         Item { Layout.fillHeight: true }
 
         Note {
-            text: qsTr("S opens settings, P presets and H help.")
+            text: qsTr("Tab moves through the settings, Space or Enter picks. S opens settings, P presets and H help.")
         }
     }
 }

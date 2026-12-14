@@ -1100,6 +1100,14 @@ private slots:
         QVERIFY(choice("syncLater"));
         QMetaObject::invokeMethod(choice("syncLater"), "picked");
         QCOMPARE(backend.visualOffset(), sync + 5);
+        // Tab goes through the choices, and Space picks the one reached.
+        QTest::keyClick(window, Qt::Key_Tab);
+        QVERIFY(choice("viewBounce")->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Tab);
+        QVERIFY(choice("viewCount")->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Space);
+        QCOMPARE(backend.view(), QString("Count"));
+        QVERIFY(!backend.playing());
         QTest::keyClick(window, Qt::Key_S);
         QTRY_VERIFY(!settingsPanel->property("visible").toBool());
         backend.nudgeVisualOffset(-5);
