@@ -12,8 +12,10 @@
 //
 // Messy, the numbers and dots come in jumbled, each tilted, sized and
 // nudged off the line its own way; they straighten up in the last beats
-// before the middle, pass it in order, and once played float off to the
-// left, each on a smooth curve of its own, fading away.
+// before the middle, each in its own manner (some smoothly, some too soon,
+// some shaking, some sleepily at the last moment, some fussing back and
+// forth), pass it in order, and once played float off to the left, each
+// on a smooth curve of its own, fading away.
 //
 // The tape follows the same steered timeline as the Polygon, so each
 // number reaches the middle on its click however the tempo changes.
@@ -65,14 +67,12 @@ Item {
         const v = Math.sin(id * 12.9898 + purpose * 78.233) * 43758.5453
         return v - Math.floor(v)
     }
-    // How tidy a number is, d beats ahead of the middle: jumbled three
-    // beats ahead and beyond, and straightening up as it comes in, to be
-    // in line a beat before it reaches the middle.
-    function tidiness(d) {
-        if (!messy)
-            return 1
-        const t = Math.max(0, Math.min(1, (3 - d) / 2))
-        return t * t * (3 - 2 * t)
+    // How far a piece has come in, d beats ahead of the middle, from 0
+    // three beats ahead and beyond to 1 a beat before it, by when every
+    // piece is in line; each straightens up over it in its own way
+    // (TapePiece.qml).
+    function approach(d) {
+        return Math.max(0, Math.min(1, (3 - d) / 2))
     }
     // Once played, how far a piece has floated off, in beats since it
     // passed the middle.

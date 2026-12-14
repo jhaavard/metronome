@@ -10,20 +10,58 @@ Item {
     // dot is between beats).
     required property CountTape tape
     required property real along
-    // Beats from the middle, how messy that leaves it, and how far it has
+    // Beats from the middle, how far it has come in, and how far it has
     // floated off once played.
     readonly property real ahead: along - tape.position
-    readonly property real mess: 1 - tape.tidiness(ahead)
+    readonly property real approach: tape.messy ? tape.approach(ahead) : 1
     readonly property real gone: tape.floated(ahead)
+
+    // Each straightens up in its own manner, kept from when it shows: as
+    // in a crowd getting ready for something, a few smoothly, some too
+    // soon, some sleepily at the last moment, some shaking, and some
+    // fussing back and forth until it is just right. All are in line by
+    // a beat before the middle, so the beat reads. The way it is going is
+    // its time here, so all of it moves with the tape.
+    readonly property real manner: tape.chance(along, 9)
+    readonly property real phase: tape.chance(along, 10) * 2 * Math.PI
+    readonly property real tidy: {
+        const t = approach
+        const smooth = x => x * x * (3 - 2 * x)
+        if (t >= 1)
+            return 1
+        if (manner < 0.3)                                   // smoothly
+            return smooth(t)
+        if (manner < 0.48) {                                // too soon, overshooting
+            const u = Math.min(1, t * 2.4), c = 2.2
+            return 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2)
+        }
+        if (manner < 0.64)                                  // sleepily, at the last moment
+            return smooth(Math.max(0, (t - 0.6) / 0.4))
+        if (manner < 0.82)                                  // shaking all the way
+            return smooth(t)
+        // Fussing: nearly there, back again, nearly, and then just right.
+        return Math.max(0, Math.min(1, smooth(t) + 0.45 * Math.sin(t * Math.PI * 4 + phase) * (1 - t)))
+    }
+    readonly property real mess: 1 - tidy
+    // What its manner adds on the way in, gone once it is in line: a slow
+    // sleepy sway, a tremble, or fidgeting.
+    readonly property real unsettled: 1 - approach
+    readonly property real swayed: manner >= 0.48 && manner < 0.64 ? Math.sin(ahead * 2.2 + phase) * 14 * mess : 0
+    readonly property real trembled: manner >= 0.64 && manner < 0.82 ? Math.sin(ahead * 47 + phase) * unsettled : 0
+    readonly property real fidgeted: manner >= 0.82 ? Math.sin(ahead * 13 + phase) * unsettled : 0
     // Floating off, it keeps going left, a little faster or slower, and
     // bends smoothly up or down, each its own way, turning slowly.
     readonly property real drift: gone * gone
     x: tape.nowX + ahead * tape.spacing
        + mess * (tape.chance(along, 3) - 0.5) * 0.9 * tape.spacing
+       + trembled * 2.5 * tape.zoom
        - drift * (tape.chance(along, 7) - 0.3) * 0.5 * tape.spacing
     y: tape.middleY + mess * (tape.chance(along, 4) - 0.5) * 0.9 * tape.band
+       + Math.abs(swayed) * 0.3 * tape.zoom
+       + Math.cos(ahead * 41 + phase) * trembled * 2 * tape.zoom
        + drift * (tape.chance(along, 8) - 0.5) * 0.9 * tape.band
     rotation: mess * (tape.chance(along, 1) - 0.5) * 120
+              + swayed + trembled * 6 + fidgeted * 14
               + gone * (tape.chance(along, 5) - 0.5) * 70
     scale: (1 + mess * (tape.chance(along, 2) - 0.45)) * (1 - 0.12 * Math.min(2, gone))
     // Fading away as it floats, gone two beats on.
