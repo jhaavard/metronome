@@ -4,12 +4,12 @@
 // it comes up to it and fading back as it moves on, so the next few beats
 // are always in sight on the right. When a beat has several clicks, a
 // small dot for each click after the first follows its number on the
-// tape, lighting as it crosses the line in turn. The numbers are drawn
-// in outline, and each fills with white as its click sounds, the fill
-// fading as it moves on. However many beats and
+// tape, lighting as it crosses the line in turn. However many beats and
 // clicks, they keep their spacing and the tape simply runs faster. An
-// accented beat's number is in the accent colour, and a silent beat's is
-// only faintly there. At rest, the tape waits with 1 on the line.
+// accented beat's number is filled in the accent colour, another beat's
+// in the text colour, and a silent beat's is only an outline; each that
+// sounds flashes white as it crosses the line. At rest, the tape waits
+// with 1 on the line.
 //
 // The tape follows the same steered timeline as the Polygon, so each
 // number meets the line on its click however the tempo changes.
@@ -109,12 +109,15 @@ Item {
             // makes no sound, and does not fill.
             Item {
                 id: numeral
-                readonly property color ink: place.accented && !place.silent && counter.scene.playing ? counter.scene.accent : counter.scene.foreground
-                readonly property real fill: !counter.scene.playing || place.silent || counter.position < place.along ? 0
-                                             : Math.pow(Math.max(0, 1 - (counter.position - place.along) / 0.7), 2)
-                // White, which is lost on a light theme's background; there
-                // the text colour fills it.
-                readonly property color fillColour: counter.scene.light ? counter.scene.foreground : "white"
+                // Accented in the accent colour, and the others in the text
+                // colour; filled, but for a silent beat, which is only an
+                // outline.
+                readonly property color ink: place.accented && !place.silent ? counter.scene.accent : counter.scene.foreground
+                // As its click sounds it flashes white, and the flash fades
+                // as it moves on. On a light theme, white is lost, so the
+                // flash is left to its growing brighter.
+                readonly property real flash: !counter.scene.playing || place.silent || counter.scene.light || counter.position < place.along ? 0
+                                              : Math.pow(Math.max(0, 1 - (counter.position - place.along) / 0.7), 2)
                 opacity: place.silent ? 0.35 : 0.6 + 0.4 * place.near
                 scale: 0.87 + 0.13 * place.near
                 // Both the outline and the fill are drawn from the glyphs'
@@ -125,14 +128,9 @@ Item {
                     y: -boundingRect.y - boundingRect.height / 2
                     preferredRendererType: Shape.CurveRenderer
                     ShapePath {
-                        strokeColor: "transparent"
-                        fillColor: Qt.rgba(numeral.fillColour.r, numeral.fillColour.g, numeral.fillColour.b, numeral.fill)
-                        PathText { text: place.beat; font: digits.font }
-                    }
-                    ShapePath {
-                        strokeColor: numeral.ink
+                        strokeColor: place.silent ? numeral.ink : "transparent"
                         strokeWidth: Math.max(1.5, 2 * counter.zoom)
-                        fillColor: "transparent"
+                        fillColor: place.silent ? "transparent" : Qt.tint(numeral.ink, Qt.rgba(1, 1, 1, numeral.flash))
                         PathText { text: place.beat; font: digits.font }
                     }
                 }
