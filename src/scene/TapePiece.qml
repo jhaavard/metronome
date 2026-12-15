@@ -1,7 +1,7 @@
 // One thing on the count's tape (CountTape.qml), a number or a click's
 // dot, placed by where it is on the tape: in line, or, messy, jumbled
 // its own way as it comes in and floating off on a curve once played, or
-// playing one of the tape's games: squashed by a bouncing ball, or popping
+// playing one of the tape's games: knocked by a bouncing ball, or popping
 // like popcorn.
 // Each piece moves on its own, so a number's dots are not carried with it.
 
@@ -13,12 +13,13 @@ Item {
     required property CountTape tape
     required property real along
     // What it is: a click's dot or a beat's number, and whether that beat
-    // is silent or accented; and how far its foot is below its middle,
-    // for squashing it about its foot.
+    // is silent or accented; how wide it is drawn, about its middle; and
+    // where the ball touches it, right of its middle.
     property bool dot: false
     property bool silent: false
     property bool accented: false
-    property real reach: 0
+    property real breadth: 0
+    property real contact: 0
     // Beats from the middle, how far it has come in, and how far it has
     // floated off once played.
     readonly property real ahead: along - tape.position
@@ -61,9 +62,13 @@ Item {
     // The tape's games (CountTape.act). Seconds since it passed the middle.
     readonly property string act: tape.act
     readonly property real since: ahead < 0 ? -ahead * tape.scene.beatMs / 1000 : 0
-    // Bounce: squashed as the ball lands on it, springing back.
-    readonly property real squash: act === "bounce" && !silent && ahead <= 0
-                                   ? Math.pow(Math.max(0, 1 + ahead * tape.clicks / 0.6), 2) : 0
+    // Bounce: knocked down as the ball lands on it, on its click, harder
+    // from the higher hop onto an accented beat and softer onto a dot, it
+    // springs back up a little past where it was, and settles; struck off
+    // its middle, it tips that way too. Its shape and size stay as they are.
+    readonly property real knock: act === "bounce" && !silent && ahead <= 0
+                                  ? Math.exp(-since * 11) * Math.sin(since * 2 * Math.PI * 6)
+                                    * (dot ? 0.45 : accented ? 1.35 : 1) : 0
     // Popcorn: in the pan, swelling in the heat as it comes to the
     // middle, and popping up on its click, turning, to fall
     // away behind; an accented beat pops highest, and a silent one stays
@@ -86,20 +91,16 @@ Item {
        + Math.cos(ahead * 41 + phase) * trembled * 2 * tape.zoom
        + drift * (tape.chance(along, 8) - 0.5) * 0.9 * tape.band
        + poppedY
+       + knock * tape.slot * 0.07
     rotation: mess * (tape.chance(along, 1) - 0.5) * 120
               + swayed + trembled * 6 + fidgeted * 14
               + gone * (tape.chance(along, 5) - 0.5) * 70
               + (popped ? (tape.chance(along, 12) - 0.5) * 720 * since : 0)
+              + knock * Math.max(-1, Math.min(1, contact / Math.max(1, breadth / 2))) * 9
     scale: (1 + mess * (tape.chance(along, 2) - 0.45)) * (1 - 0.12 * Math.min(2, gone))
            * (1 + 0.12 * heat) * (popped ? 1.15 : 1)
     // Fading away as it floats, gone two beats on.
     opacity: tape.inside(along) * Math.max(0, 1 - gone / 2)
              * (popped && poppedY > 0 ? Math.max(0, 1 - poppedY / (tape.band * 0.6)) : 1)
-    // Squashed about its foot, for the bounce.
-    transform: Scale {
-        origin.y: reach
-        xScale: 1 + 0.18 * squash
-        yScale: 1 - 0.28 * squash
-    }
     visible: opacity > 0
 }

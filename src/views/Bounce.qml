@@ -1,6 +1,7 @@
 // Bounce: the count's tape with a ball bouncing on it, as in a sing-along.
 // The ball stays in the middle and the tape runs under it; it lands on
-// each number and dot just as its click sounds, squashing it, bounces
+// the ink of each number and dot just as its click sounds, knocking it
+// down to spring back (tipping it, struck off its middle), bounces
 // higher onto an accented beat and lower onto a dot, and sails over a
 // silent beat without landing (CountTape.qml).
 

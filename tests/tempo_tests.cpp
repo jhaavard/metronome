@@ -3,6 +3,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPainterPath>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QQmlApplicationEngine>
@@ -17,6 +18,7 @@
 #include <QtTest>
 
 #include "backend.h"
+#include "glyphs.h"
 #include "theme.h"
 #include "translator.h"
 #include "windowfit.h"
@@ -667,6 +669,40 @@ private slots:
             later = std::max(later, std::abs(bell.at(i)));
         QVERIFY(later > 0.05f);
         QVERIFY(std::abs(bell.last()) < 0.001f);
+    }
+
+    void theBallRestsOnTheInk() {
+        // As the Bounce draws them: bold, centred by their outline.
+        QFont font;
+        font.setPixelSize(80);
+        font.setWeight(QFont::Bold);
+        Glyphs glyphs;
+        // Round, and squashed as the ball lands.
+        for (const auto &[rx, ry] : {std::pair<qreal, qreal>{10, 10}, std::pair<qreal, qreal>{12.5, 7}}) {
+            for (int number = 1; number <= 12; ++number) {
+                const QString text = QString::number(number);
+                QPainterPath path;
+                path.addText(0, 0, font, text);
+                const QRectF bounds = path.boundingRect();
+                path.translate(-bounds.center());
+                const QVariantMap rest = glyphs.ballRest(text, font, rx, ry);
+                const qreal rise = rest.value("rise").toReal();
+                const qreal offset = rest.value("offset").toReal();
+                QVERIFY2(rise <= bounds.height() / 2 + 0.01 && rise >= bounds.height() / 2 - 2 * ry, qPrintable(text));
+                QVERIFY(std::abs(offset) <= rx);
+                // Resting there, the ball touches the ink without sinking in.
+                const QPointF centre(0, -rise - ry);
+                const auto ball = [&](qreal grow) {
+                    QPainterPath shape;
+                    shape.addEllipse(centre, rx + grow, ry + grow);
+                    return shape;
+                };
+                QVERIFY2(path.intersected(ball(-0.5)).isEmpty(), qPrintable(text));
+                QVERIFY2(!path.intersected(ball(1)).isEmpty(), qPrintable(text));
+            }
+        }
+        // A flat top is touched at its middle.
+        QVERIFY(std::abs(glyphs.ballRest("7", font, 10, 10).value("offset").toReal()) < 1);
     }
 
     void tapsAreCounted() {

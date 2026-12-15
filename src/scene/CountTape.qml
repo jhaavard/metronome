@@ -101,15 +101,34 @@ Item {
     // How big a click's dot is.
     readonly property real dotSize: Math.max(3 * zoom, slot * 0.09)
 
+    // The bouncing ball: in the Bounce, the pieces keep their size, so
+    // the ball lands on them as they are drawn.
+    readonly property bool bouncing: act === "bounce"
+    readonly property real ballSize: Math.max(7 * zoom, slot * 0.26)
+    // How much wider and how much flatter the ball is, squashed as it lands.
+    readonly property real squashWide: 1.25
+    readonly property real squashFlat: 0.7
+    // Where the ball rests on each beat's number, from the number's own
+    // outline (Glyphs): how far above its middle, and how far right of
+    // it the ball touches, for beats 1 to 12. The ball lands squashed
+    // (as the ball below draws it), so it is its squashed shape that rests.
+    readonly property var rests: {
+        const found = []
+        for (let beat = 1; bouncing && beat <= beats; ++beat)
+            found[beat] = Glyphs.ballRest(String(beat), digits.font, ballSize / 2 * squashWide, ballSize / 2 * squashFlat)
+        return found
+    }
+    function restOn(beat) { return rests[beat] || { rise: slot * 0.32, offset: 0 } }
+
     // The pieces counted along the tape, a number every so many: whether
     // the ball lands on piece k (every piece but a silent beat's number,
-    // which it bounces over), and how high the top of piece k is.
+    // which it bounces over), and where the ball's bottom is when it does.
     function isNumber(k) { return mod(k, clicks) === 0 }
     function landsOn(k) {
         return !isNumber(k) || !marked(scene.silentBeats, beatAt(Math.round(k / clicks)))
     }
     function topOf(k) {
-        return isNumber(k) ? middleY - slot * 0.42 : middleY - dotSize / 2
+        return isNumber(k) ? middleY - restOn(beatAt(Math.round(k / clicks))).rise : middleY - dotSize / 2
     }
     // Where the ball is: between the piece it last landed on and the next
     // it lands on, as far through the hop as the tape is between them,
@@ -184,7 +203,8 @@ Item {
                 along: place.along
                 silent: place.silent
                 accented: place.accented
-                reach: counter.slot * 0.45
+                contact: counter.bouncing ? counter.restOn(place.beat).offset : 0
+                breadth: counter.slot * 0.6
 
                 // The number, growing a little and brighter in the middle.
                 Item {
@@ -199,7 +219,7 @@ Item {
                     readonly property real flash: !counter.scene.playing || place.silent || counter.scene.light || counter.position < place.along ? 0
                                                   : Math.pow(Math.max(0, 1 - (counter.position - place.along) / 0.7), 2)
                     opacity: place.silent ? 0.35 : place.accented ? 1 : 0.6 + 0.4 * place.near
-                    scale: 0.87 + 0.13 * place.near
+                    scale: counter.bouncing ? 1 : 0.87 + 0.13 * place.near
                     // Both the outline and the fill are drawn from the glyphs'
                     // own outline, so they line up; centred by its bounds.
                     Shape {
@@ -226,7 +246,7 @@ Item {
                     tape: counter
                     along: place.along + (index + 1) / counter.clicks
                     dot: true
-                    reach: counter.dotSize / 2
+                    breadth: counter.dotSize
                     Rectangle {
                         width: counter.dotSize
                         height: width
@@ -235,7 +255,7 @@ Item {
                         radius: width / 2
                         color: counter.scene.foreground
                         opacity: 0.3 + 0.7 * tick.near
-                        scale: 1 + 0.5 * tick.near
+                        scale: counter.bouncing ? 1 : 1 + 0.5 * tick.near
                     }
                 }
             }
@@ -250,7 +270,7 @@ Item {
         visible: counter.act === "bounce"
         readonly property var at: visible ? counter.ballAt() : ({ y: 0, landing: 1 })
         readonly property real squash: Math.max(0, 1 - at.landing / 0.08)
-        width: Math.max(7 * counter.zoom, counter.slot * 0.26)
+        width: counter.ballSize
         height: width
         radius: width / 2
         x: counter.nowX - width / 2
@@ -259,8 +279,8 @@ Item {
         transform: Scale {
             origin.x: ball.width / 2
             origin.y: ball.height
-            xScale: 1 + 0.25 * ball.squash
-            yScale: 1 - 0.3 * ball.squash
+            xScale: 1 + (counter.squashWide - 1) * ball.squash
+            yScale: 1 - (1 - counter.squashFlat) * ball.squash
         }
     }
 }
