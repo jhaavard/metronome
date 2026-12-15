@@ -12,7 +12,12 @@
 // holds a few small air bubbles that turn and squash with the gel, so
 // its turning shows. Each hop is thrown with just the speed and gravity
 // to land on time; and it all runs on a clock kept in step with the
-// beat, so it looks the same at any tempo, only faster or slower.
+// beat, so its hops look the same at any tempo, only faster or slower.
+//
+// How soft it is goes with the tempo: slow, it is a very soft jelly that
+// slumps flat as it lands, bulges and wobbles on; faster, it firms up in
+// step with the tempo, until from 100 BPM it is a tight rubber ball that
+// only dents as it lands, springs straight off again, and hardly wobbles.
 
 import QtQuick
 import Tempo
@@ -51,6 +56,16 @@ Item {
     property bool accentFlash: false
     property bool moving: true
     readonly property real tick: 1 / 240
+
+    // How firm it is, from 0, softest, at 30 BPM, rising in step with the
+    // tempo to 1, firm as a rubber ball, at 100 BPM and above; and a
+    // value of the body's for how firm it is, from soft to firm.
+    readonly property real firmness: Math.max(0, Math.min(1, (60000 / scene.beatMs - 30) / 70))
+    function firmed(soft, firm) { return soft + (firm - soft) * firmness }
+    // A stiffness, from soft to firm: how far a body gives goes roughly
+    // with one over its stiffness, so the stiffness rises by a factor,
+    // slowly at first, such that the give falls off evenly with the tempo.
+    function stiffened(soft, firm) { return soft * Math.pow(firm / soft, Math.pow(firmness, 1.5)) }
 
     function placeX(beat) {
         return width / 2 + (beat + 0.5 - beats / 2) * slot
@@ -125,21 +140,25 @@ Item {
         // over the hop. It still lands on time.
         // It comes down a little before the click and is on the floor,
         // squashing, as it sounds: so a click a little early, or a late
-        // frame, still finds it landed rather than in the air.
-        const air = 0.88 * seconds
+        // frame, still finds it landed rather than in the air. Soft, it
+        // has longer there to slump; firm, it is off again almost at once,
+        // as a rubber ball bounces.
+        const air = firmed(0.84, 0.95) * seconds
         const height = Math.min(rise, 2400 * scene.zoom * seconds * seconds / 8) * (0.88 + 0.14 * Math.random())
         gravity = 8 * height / (air * air)
         const vx = (x - c.x) / air
         const vy = (restY - c.y - gravity * air * air / 2) / air
         const spin = (2 * Math.random() - 1) * 0.6 / air
         const was = centreOld()
+        // Keep a little of each point's own wobble: much of it when soft,
+        // little when firm.
+        const kept = firmed(0.85, 0.5)
         for (let i = 0; i < count; ++i) {
-            // Keep a little of each point's own wobble.
             const wobbleX = (xs[i] - oldXs[i]) - (c.x - was.x)
             const wobbleY = (ys[i] - oldYs[i]) - (c.y - was.y)
             const turnX = -spin * (ys[i] - c.y), turnY = spin * (xs[i] - c.x)
-            oldXs[i] = xs[i] - (vx + turnX) * tick - 0.78 * wobbleX
-            oldYs[i] = ys[i] - (vy + turnY) * tick - 0.78 * wobbleY
+            oldXs[i] = xs[i] - (vx + turnX) * tick - kept * wobbleX
+            oldYs[i] = ys[i] - (vy + turnY) * tick - kept * wobbleY
         }
         moving = true
     }
@@ -155,7 +174,10 @@ Item {
     // Moves the body on, in small even steps: gravity and the floor,
     // then pulling the points back towards their spacing, the
     // blob's area and its round shape, a little each step, so it
-    // squashes and wobbles back.
+    // squashes and wobbles back. How hard they pull goes with how firm
+    // it is: soft, its skin stretches and it is slow to come round again;
+    // firm, its skin hardly gives, it snaps back round, and its wobble
+    // dies away fast.
     // Time not yet stepped through: the body moves in even steps.
     property real carry: 0
     function step(seconds) {
@@ -168,11 +190,23 @@ Item {
         const n = count, xs = jelly.xs, ys = jelly.ys, oldXs = jelly.oldXs, oldYs = jelly.oldYs
         const shape = jelly.shape, floor = floorY, fall = gravity * dt * dt, whole = area
         const rest = 2 * radius * Math.sin(Math.PI / n)
+        const keep = firmed(0.999, 0.993), round = stiffened(0.005, 0.06)
+        const spacing = stiffened(0.08, 0.45), tension = firmed(0.1, 0.16)
         const nx = new Float64Array(n), ny = new Float64Array(n)
         const sx = new Float64Array(n), sy = new Float64Array(n)
         for (; carry >= dt; carry -= dt) {
+            // Only its wobble is damped, each point's motion against the
+            // whole blob's: the blob itself flies free, so its hops are
+            // true arcs, as a thrown ball's, and land on time.
+            let mx = 0, my = 0
             for (let i = 0; i < n; ++i) {
-                const vx = (xs[i] - oldXs[i]) * 0.998, vy = (ys[i] - oldYs[i]) * 0.998
+                mx += xs[i] - oldXs[i]
+                my += ys[i] - oldYs[i]
+            }
+            mx /= n
+            my /= n
+            for (let i = 0; i < n; ++i) {
+                const vx = mx + (xs[i] - oldXs[i] - mx) * keep, vy = my + (ys[i] - oldYs[i] - my) * keep
                 oldXs[i] = xs[i]
                 oldYs[i] = ys[i]
                 xs[i] += vx
@@ -199,8 +233,8 @@ Item {
                 for (let i = 0; i < n; ++i) {
                     const gx = cx + shape[i].x * cos - shape[i].y * sin
                     const gy = cy + shape[i].x * sin + shape[i].y * cos
-                    xs[i] += (gx - xs[i]) * 0.006
-                    ys[i] += (gy - ys[i]) * 0.006
+                    xs[i] += (gx - xs[i]) * round
+                    ys[i] += (gy - ys[i]) * round
                 }
                 // Its area: jelly can't be squeezed, so where it is
                 // pressed in, the skin is pushed out square to
@@ -233,15 +267,15 @@ Item {
                 }
                 for (let i = 0; i < n; ++i) {
                     const a = (i + n - 1) % n, b = (i + 1) % n
-                    xs[i] += ((sx[a] + sx[b]) / 2 - sx[i]) * 0.12
-                    ys[i] += ((sy[a] + sy[b]) / 2 - sy[i]) * 0.12
+                    xs[i] += ((sx[a] + sx[b]) / 2 - sx[i]) * tension
+                    ys[i] += ((sy[a] + sy[b]) / 2 - sy[i]) * tension
                 }
                 // The spacing of neighbours round the edge.
                 for (let i = 0; i < n; ++i) {
                     const j = (i + 1) % n
                     const dx = xs[j] - xs[i], dy = ys[j] - ys[i]
                     const d = Math.max(1e-6, Math.hypot(dx, dy))
-                    const k = 0.11 * (d - rest) / d
+                    const k = spacing * (d - rest) / d
                     xs[i] += dx * k
                     ys[i] += dy * k
                     xs[j] -= dx * k
