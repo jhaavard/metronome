@@ -41,6 +41,38 @@ double luminance(const QColor &c) {
     return .2126 * linear(c.redF()) + .7152 * linear(c.greenF()) + .0722 * linear(c.blueF());
 }
 
+// a drawn at this strength over b, as the screen shows it.
+QColor mix(const QColor &a, const QColor &b, double strength) {
+    return QColor::fromRgbF(float(a.redF() * strength + b.redF() * (1 - strength)),
+                            float(a.greenF() * strength + b.greenF() * (1 - strength)),
+                            float(a.blueF() * strength + b.blueF() * (1 - strength)));
+}
+
+// The least strength, from the design's own up, at which colour reads
+// against the background with this contrast; full strength if none does.
+double strength(const QColor &colour, const QColor &background, double design, double ratio) {
+    for (double s = design; s < 1; s += 0.01)
+        if (Theme::contrast(mix(colour, background, s), background) >= ratio)
+            return s;
+    return 1;
+}
+
+// The colour as it is if it reads with this contrast; otherwise blended
+// towards the text colour, and on past it towards black or white, the one
+// further from the background, just as far as it takes.
+QColor readable(const QColor &colour, const QColor &background, const QColor &text, double ratio) {
+    if (Theme::contrast(colour, background) >= ratio)
+        return colour;
+    for (double t = 0.05; t <= 1.0001; t += 0.05)
+        if (const QColor c = mix(text, colour, t); Theme::contrast(c, background) >= ratio)
+            return c;
+    const QColor extreme = luminance(background) > 0.18 ? QColor(Qt::black) : QColor(Qt::white);
+    for (double t = 0.05; t <= 1.0001; t += 0.05)
+        if (const QColor c = mix(extreme, text, t); Theme::contrast(c, background) >= ratio)
+            return c;
+    return extreme;
+}
+
 } // namespace
 
 Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, const QString &hyprlandEvents)
@@ -105,6 +137,7 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
     if (!events.isEmpty())
         m_events.connectToServer(events, QIODevice::ReadOnly);
     refreshRounding();
+    updateLegibility();
     reload();
 }
 
@@ -181,6 +214,53 @@ QVariantMap Theme::colors() const {
     return colors;
 }
 
+qreal Theme::contrast(const QColor &a, const QColor &b) {
+    const double la = luminance(a), lb = luminance(b);
+    return (std::max(la, lb) + .05) / (std::min(la, lb) + .05);
+}
+
+Theme::Legibility Theme::legibility(const QColor &background, const QColor &foreground, const QColor &accent,
+                                    const QColor &red, bool glass) {
+    Legibility l;
+    // As glass, the background is only as opaque as it must be for the
+    // text to keep nearly all its contrast, and at least as it was
+    // designed (72%), over the worst that could be behind it.
+    QColor behind = background;
+    if (glass) {
+        const QColor worst = luminance(background) > 0.18 ? QColor(Qt::black) : QColor(Qt::white);
+        const double wanted = std::min(7.0, 0.9 * contrast(foreground, background));
+        l.glassOpacity = 1;
+        for (double g = 0.72; g < 1; g += 0.01) {
+            if (contrast(foreground, mix(background, worst, g)) >= wanted) {
+                l.glassOpacity = g;
+                break;
+            }
+        }
+        behind = mix(background, worst, l.glassOpacity);
+    }
+    l.behind = behind;
+    l.inkHigh = strength(foreground, behind, 0.95, 7);
+    l.inkMid = strength(foreground, behind, 0.65, 5.5);
+    l.inkLow = strength(foreground, behind, 0.4, 4.5);
+    l.inkDot = strength(foreground, behind, 0.3, 3);
+    l.accent = readable(accent, behind, foreground, 3);
+    l.accentDot = strength(l.accent, behind, 0.3, 3);
+    l.warning = readable(red, behind, foreground, 4.5);
+    return l;
+}
+
+void Theme::setGlass(bool glass) {
+    if (m_glass == glass)
+        return;
+    m_glass = glass;
+    updateLegibility();
+    emit changed();
+}
+
+void Theme::updateLegibility() {
+    m_legible = legibility(background(), foreground(), color("accent"), color("red"), m_glass);
+}
+
 // Black or white, whichever reads on the accent (WCAG relative luminance).
 QColor Theme::accentForeground() const {
     return luminance(accent()) > .179 ? QColor("black") : QColor("white");
@@ -209,6 +289,7 @@ void Theme::reload() {
     if (palette.colors != m_colors || light != m_light) {
         m_colors = palette.colors;
         m_light = light;
+        updateLegibility();
         emit changed();
     }
 }

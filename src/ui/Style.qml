@@ -15,9 +15,14 @@ QtObject {
     readonly property real textL: 13 * textZoom
     readonly property real textM: 11 * textZoom
     readonly property real textS: 10 * textZoom
-    readonly property real inkHigh: 0.95
-    readonly property real inkMid: 0.65
-    readonly property real inkLow: 0.4
+    // Each at least what the design asks (0.95, 0.65, 0.4), and more in a
+    // theme that needs it to stay legible (Theme): emphasised, ordinary
+    // and faint text; and the beat dots, plain and accented, when not lit.
+    readonly property real inkHigh: theme.inkHigh
+    readonly property real inkMid: theme.inkMid
+    readonly property real inkLow: theme.inkLow
+    readonly property real inkDot: theme.inkDot
+    readonly property real accentDot: theme.accentDot
     // The accent colour means the beat: accented beats and Play, nothing else.
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft // qmllint disable missing-property

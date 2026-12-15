@@ -783,6 +783,47 @@ private slots:
         QCOMPARE(backend.beat(), 1);
     }
 
+    // Whatever the theme's colours, plain or as glass, the text, the beat
+    // dots, the accent and the warning read against what is behind them:
+    // each at least its contrast, or as much as the theme's text has.
+    void everyThemeStaysLegible() {
+        const auto mix = [](const QColor &a, const QColor &b, double s) {
+            return QColor::fromRgbF(float(a.redF() * s + b.redF() * (1 - s)), float(a.greenF() * s + b.greenF() * (1 - s)),
+                                    float(a.blueF() * s + b.blueF() * (1 - s)));
+        };
+        QRandomGenerator random(7);
+        const auto any = [&] { return QColor::fromRgb(random.bounded(256), random.bounded(256), random.bounded(256)); };
+        int themes = 0;
+        while (themes < 400) {
+            const QColor background = any(), foreground = any(), accent = any(), red = any();
+            // A theme's text stands well clear of its background.
+            if (Theme::contrast(foreground, background) < 4)
+                continue;
+            ++themes;
+            for (bool glass : {false, true}) {
+                const Theme::Legibility l = Theme::legibility(background, foreground, accent, red, glass);
+                const QColor behind = l.behind;
+                QVERIFY(l.glassOpacity >= 0.72 && l.glassOpacity <= 1);
+                QCOMPARE(behind == background, !glass || l.glassOpacity >= 1);
+                const double most = Theme::contrast(foreground, behind);
+                const auto reads = [&](const QColor &colour, double strength, double need) {
+                    return Theme::contrast(mix(colour, behind, strength), behind) + 0.02 >= need;
+                };
+                QVERIFY(l.inkHigh >= 0.95 && reads(foreground, l.inkHigh, std::min(7.0, most)));
+                QVERIFY(l.inkMid >= 0.65 && reads(foreground, l.inkMid, std::min(5.5, most)));
+                QVERIFY(l.inkLow >= 0.4 && reads(foreground, l.inkLow, std::min(4.5, most)));
+                QVERIFY(l.inkDot >= 0.3 && reads(foreground, l.inkDot, std::min(3.0, most)));
+                QVERIFY(l.inkHigh >= l.inkMid && l.inkMid >= l.inkLow && l.inkLow >= l.inkDot);
+                QVERIFY(reads(l.accent, 1, 3));
+                QVERIFY(reads(l.accent, l.accentDot, 3));
+                QVERIFY(reads(l.warning, 1, 4.5));
+                // A colour that reads already is left as it is.
+                if (Theme::contrast(accent, behind) >= 3)
+                    QCOMPARE(l.accent, accent);
+            }
+        }
+    }
+
     void themeFallsBack() {
         QTemporaryDir dir;
         Theme theme(dir.path());

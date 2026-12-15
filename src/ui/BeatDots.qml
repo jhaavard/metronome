@@ -4,7 +4,9 @@ import QtQuick.Layouts
 import Tempo
 
 // A row of small dots, one per beat: where the bar is, and which beats
-// are accented.
+// are accented. Every dot reads against the background in any theme; the
+// beat now is drawn full and a little bigger, so it stands out even where
+// a theme leaves little room between dim and full.
 Row {
     id: dots
     spacing: 3 * Style.zoom
@@ -17,8 +19,10 @@ Row {
             readonly property bool silent: (backend.silentBeats >> index) & 1
             width: 12 * Style.zoom
             height: width
+            readonly property bool lit: backend.playing && backend.beat === dot.index + 1
             Rectangle {
                 anchors.centerIn: parent
+                scale: dot.lit ? 1.3 : 1
                 width: (dot.accented ? 9 : 6) * Style.zoom
                 height: width
                 radius: width / 2
@@ -26,8 +30,8 @@ Row {
                 color: dot.silent ? "transparent" : dot.accented ? theme.accent : theme.foreground
                 border.width: dot.silent ? 1 : 0
                 border.color: theme.foreground
-                opacity: (backend.playing && backend.beat === dot.index + 1 ? 0.95 : 0.3)
-                         + (dotArea.containsMouse ? 0.2 : 0)
+                opacity: Math.min(1, (dot.lit ? 1 : dot.accented && !dot.silent ? Style.accentDot : Style.inkDot)
+                                     + (dotArea.containsMouse ? 0.2 : 0))
             }
             // Click a beat to accent it, silence it, or set it back.
             MouseArea {

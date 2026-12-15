@@ -34,7 +34,7 @@ Panel {
             radius: Math.min(4, theme.radius)
         }
         color: theme.foreground
-        opacity: chosen ? Style.inkHigh : choiceArea.containsMouse ? Style.inkMid + 0.15 : Style.inkMid
+        opacity: chosen ? Style.inkHigh : choiceArea.containsMouse ? Math.min(1, Style.inkMid + 0.15) : Style.inkMid
         font.pixelSize: Style.textM
         font.weight: chosen ? Font.DemiBold : Font.Normal
         elide: Text.ElideRight

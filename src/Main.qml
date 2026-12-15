@@ -12,9 +12,12 @@ ApplicationWindow {
     minimumHeight: 425
     visible: true
     title: "Tempo"
+    // As glass, only as clear as the theme can afford and stay legible
+    // over whatever is behind (Theme).
     color: backend.glass
-           ? Qt.rgba(theme.background.r, theme.background.g, theme.background.b, 0.72)
+           ? Qt.rgba(theme.background.r, theme.background.g, theme.background.b, theme.glassOpacity)
            : theme.background
+    Binding { target: theme; property: "glass"; value: backend.glass }
 
     Material.theme: theme.light ? Material.Light : Material.Dark
     Material.accent: theme.accent
@@ -513,7 +516,7 @@ ApplicationWindow {
             anchors.topMargin: 22
             visible: backend.audioFailed && !toastTimer.running
             text: qsTr("No audio output")
-            color: theme.colors.red
+            color: theme.warning
             font.pixelSize: win.textM
         }
 
@@ -666,7 +669,7 @@ ApplicationWindow {
                                 x: Math.round(rampPosition.width / 2 + rampSteps.room * fraction - width / 2)
                                 width: 1
                                 height: 6 * win.textZoom
-                                color: fraction <= win.rampTempoFraction + 1e-6 ? win.tint(win.inkMid) : win.tint(0.3)
+                                color: fraction <= win.rampTempoFraction + 1e-6 ? win.tint(win.inkMid) : win.tint(Style.inkDot)
                             }
                         }
                         // Kept within the track, so it never meets the numbers.

@@ -6,6 +6,8 @@ Practice metronome with smooth tempo ramps for Omarchy.
 
 Choose **Constant** to hold the start tempo, **Gradual** to move smoothly toward the end tempo, or **Stepwise** to change by increments. Gradual and Stepwise modes can use bars or time (for example, every 5 seconds). Press **G** for a glassy translucent window.
 
+It follows the Omarchy theme, and stays legible in every one, dark or light: where a theme's text stands close to its background, the dimmer text and the beat dots are drawn stronger, and a colour that would not read is blended towards the text colour. As glass, the window is only as clear as the theme can afford with a white page (or, for a light theme, a black one) behind it.
+
 ## The window
 
 The big number is the tempo now. Either side of Play are the settings that shape the clicks: clicks per beat on the left, with the gap bars under it when they are on, and the volume on the right (click it to mute). Click or scroll any of them to change it. To change the beats per bar, scroll the row of beats or press ← →. A new number of beats per bar starts a new bar on the next click, from beat 1. In a gap bar there are no clicks and the beats on screen dim, so you keep the pulse yourself.
