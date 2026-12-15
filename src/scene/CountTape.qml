@@ -17,11 +17,6 @@
 // forth), pass it in order, and once played float off to the left, each
 // on a smooth curve of its own, fading away.
 //
-// Woven, the numbers and dots ride three wavy strands that cross over and
-// under each other like a braid, each piece on the strand after the one
-// before it. The strands close in as the pieces come to the middle, meet
-// in a line there, and weave apart again in the same way after it.
-//
 // The tape follows the same steered timeline as the Polygon, so each
 // number reaches the middle on its click however the tempo changes.
 
@@ -34,16 +29,9 @@ Item {
     // for the bar ahead, and fall away into the distance once played.
     required property Scene scene
     property bool messy: false
-    // Or whether the numbers and dots come in on three strands woven
-    // round each other, meeting in a line at the middle and weaving
-    // apart again after it.
-    property bool woven: false
     // Or a game the pieces play, each its own view: "bounce" (a ball
-    // bouncing from piece to piece, landing on each as its click sounds),
-    // "dominoes" (each tipping over on its click), "wave" (each jumping up
-    // as it reaches the middle, like a stadium wave), "popcorn" (each
-    // popping up out of a pan on its click) or "train" (the numbers on
-    // carriages, accented beats on locomotives puffing smoke).
+    // bouncing from piece to piece, landing on each as its click sounds)
+    // or "popcorn" (each popping up out of a pan on its click).
     property string act: ""
     readonly property real zoom: scene.zoom
     readonly property int beats: Math.max(1, scene.beatsPerBar)
@@ -104,23 +92,12 @@ Item {
     function approach(d) {
         return Math.max(0, Math.min(1, (ready + 2 - d) / 2))
     }
-    // How far apart the strands are, d beats from the middle, from 0 at
-    // the middle, where they meet in a line, to 1 three beats off and
-    // beyond, either side.
-    function weaving(d) {
-        if (!woven)
-            return 0
-        const t = Math.min(1, Math.abs(d) / 3)
-        return t * t * (3 - 2 * t)
-    }
     // Once played, how far a piece has floated off, in beats since it
     // passed the middle.
     function floated(d) { return messy && d < 0 ? -d : 0 }
     // How strongly things fall, for the popcorn, in pixels a second each
-    // second, and how long a domino takes to fall, done before the next
-    // piece's click.
+    // second.
     readonly property real gravity: 2000 * zoom
-    readonly property real toppleTime: Math.min(0.3, 0.6 * scene.beatMs / 1000 / clicks)
     // How big a click's dot is.
     readonly property real dotSize: Math.max(3 * zoom, slot * 0.09)
 
@@ -181,16 +158,6 @@ Item {
         font.weight: Font.Bold
     }
 
-    // The train's track, under the wheels.
-    Rectangle {
-        visible: counter.act === "train"
-        x: 0
-        width: counter.width
-        y: Math.round(counter.middleY + counter.slot * 0.62)
-        height: Math.max(1, Math.round(1.5 * counter.zoom))
-        color: counter.scene.tint(0.5)
-    }
-
     // The tape: enough beats to cross the window, each placed by where it
     // is on the timeline.
     Repeater {
@@ -213,84 +180,11 @@ Item {
                 // An accented beat stands out of the faded scene, so a
                 // theme's subtle accent still shows.
                 parent: place.accented && !place.silent && counter.scene.overlay ? counter.scene.overlay : place
-                id: piece
                 tape: counter
                 along: place.along
                 silent: place.silent
                 accented: place.accented
                 reach: counter.slot * 0.45
-                halfWidth: counter.slot * 0.27
-
-                // The train: the number rides in a carriage on two wheels,
-                // turning as it rolls; an accented beat's is a locomotive,
-                // with a chimney that puffs smoke as its click sounds.
-                Item {
-                    visible: counter.act === "train"
-                    readonly property color ink: counter.scene.tint(0.8)
-                    readonly property real line: Math.max(1, 1.5 * counter.zoom)
-                    Rectangle {
-                        x: -width / 2
-                        y: -counter.slot * 0.46
-                        width: counter.slot * 0.82
-                        height: counter.slot * 0.9
-                        radius: Math.min(4 * counter.zoom, counter.slot * 0.08)
-                        color: "transparent"
-                        border.width: parent.line
-                        border.color: parent.ink
-                    }
-                    Rectangle {
-                        visible: place.accented && !place.silent
-                        x: counter.slot * 0.16
-                        y: -counter.slot * 0.46 - height + parent.line
-                        width: counter.slot * 0.16
-                        height: counter.slot * 0.24
-                        color: "transparent"
-                        border.width: parent.line
-                        border.color: parent.ink
-                    }
-                    Repeater {
-                        model: 2
-                        Rectangle {
-                            required property int index
-                            readonly property real size: counter.slot * 0.2
-                            x: (index === 0 ? -0.22 : 0.22) * counter.slot - size / 2
-                            y: counter.slot * 0.62 - size
-                            width: size
-                            height: size
-                            radius: size / 2
-                            color: counter.scene.background
-                            border.width: Math.max(1, 1.5 * counter.zoom)
-                            border.color: counter.scene.tint(0.8)
-                            // A spoke, turning as the wheel rolls along.
-                            Rectangle {
-                                anchors.centerIn: parent
-                                width: 1.2 * counter.zoom
-                                height: parent.size * 0.8
-                                color: counter.scene.tint(0.8)
-                                rotation: piece.ahead * counter.spacing / (parent.size / 2) * 180 / Math.PI
-                            }
-                        }
-                    }
-                    // Smoke: a few puffs from the chimney once its click has
-                    // sounded, rising, growing and thinning out, left behind
-                    // the moving train.
-                    Repeater {
-                        model: place.accented && !place.silent ? 4 : 0
-                        Rectangle {
-                            required property int index
-                            readonly property real age: piece.since - index * 0.12
-                            visible: age > 0 && age < 1.2
-                            readonly property real size: counter.slot * 0.14 * (1 + 3 * Math.max(0, age))
-                            x: counter.slot * 0.24 + Math.max(0, age) * counter.spacing * 0.5 - size / 2
-                            y: -counter.slot * 0.7 - Math.max(0, age) * counter.room * 0.8 - size / 2
-                            width: size
-                            height: size
-                            radius: size / 2
-                            color: counter.scene.tint(1)
-                            opacity: 0.5 * Math.max(0, 1 - age / 1.2)
-                        }
-                    }
-                }
 
                 // The number, growing a little and brighter in the middle.
                 Item {
@@ -333,7 +227,6 @@ Item {
                     along: place.along + (index + 1) / counter.clicks
                     dot: true
                     reach: counter.dotSize / 2
-                    halfWidth: counter.dotSize / 2
                     Rectangle {
                         width: counter.dotSize
                         height: width

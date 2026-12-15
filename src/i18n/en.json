@@ -29,7 +29,6 @@
   "Constant": "Constant",
   "Count": "Count",
   "Delete preset %1": "Delete preset %1",
-  "Dominoes": "Dominoes",
   "Drops": "Drops",
   "Eighth notes": "Eighth notes",
   "Eighth-note triplets": "Eighth-note triplets",
@@ -100,12 +99,9 @@
   "then stops": "then stops",
   "Timer": "Timer",
   "Trace": "Trace",
-  "Train": "Train",
   "Tunnel": "Tunnel",
   "Visual sync": "Visual sync",
   "Volume": "Volume",
-  "Wave": "Wave",
-  "Weave": "Weave",
   "Window": "Window",
   "Zen": "Zen"
 }

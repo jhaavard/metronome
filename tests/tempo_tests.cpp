@@ -391,7 +391,7 @@ private slots:
         QVERIFY(views.size() >= 2);
         QVERIFY(views.contains("Tunnel"));
         QCOMPARE(Views::fallback(), QString("Tunnel"));
-        // Zen, which draws nothing, comes last: straight after the Weave.
+        // Zen, which draws nothing, comes last: straight after the Tunnel.
         QCOMPARE(views.last(), QString("Zen"));
         QStringList sorted = views;
         std::sort(sorted.begin(), sorted.end(), [](const QString &a, const QString &b) {
@@ -1214,9 +1214,10 @@ private slots:
             }
             return static_cast<QQuickItem *>(nullptr);
         };
-        QVERIFY(choice("viewWeave"));
-        QMetaObject::invokeMethod(choice("viewWeave"), "picked");
-        QCOMPARE(backend.view(), QString("Weave"));
+        QVERIFY(choice("viewPopcorn"));
+        QVERIFY(!choice("viewWeave"));
+        QMetaObject::invokeMethod(choice("viewPopcorn"), "picked");
+        QCOMPARE(backend.view(), QString("Popcorn"));
         // A wide view picked there leaves the window as it is until the
         // panel closes.
         QTest::qWait(50);

@@ -1,5 +1,5 @@
 // Zen: no scene at all, for when the tempo, the beat dots and the
-// controls are all you want to see. It comes last, after the Weave.
+// controls are all you want to see. It comes last, after the Tunnel.
 
 import QtQuick
 import Tempo
