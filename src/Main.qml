@@ -432,6 +432,7 @@ ApplicationWindow {
                 bandTop: column.y + bpmLabel.y + bpmLabel.height + 12 * win.zoom
                 bandBottom: column.y + beatRowHolder.y - 6 * win.zoom
                 clearTop: presetsHint.y + presetsHint.height + 8
+                cornerRadius: win.visibility === Window.FullScreen ? 0 : theme.radius
                 zoom: win.zoom
             }
 

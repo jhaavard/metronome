@@ -7,8 +7,9 @@
 // clicks between beats are thin frames. Frames further off are turned a
 // little, so the tunnel spirals and each one untwists into line with
 // the gate as it lands. The gate flashes on each beat. Unlike the
-// other scenes, the tunnel fills the whole window: the gate runs just
-// inside its edges, and every frame has the window's shape.
+// other scenes, the tunnel fills the whole window: the gate is the
+// window's own edge, round at the corners as the window is, and every
+// frame has the window's shape, so each lands on the window's border.
 //
 // It follows the same steered timeline as the other moving views.
 
@@ -25,14 +26,14 @@ Item {
     readonly property int clicks: Math.max(1, scene.subdivision)
     readonly property real cx: width / 2
     readonly property real cy: height / 2
-    // Half the gate's width and height, just inside the window, clear
-    // of the corner buttons above and as far in below; the
-    // smaller of the two; and the width of a beat's frame.
-    readonly property real gateX: Math.max(20 * scene.zoom, width / 2 - 12 * scene.zoom)
-    readonly property real gateY: Math.max(20 * scene.zoom, height / 2 - Math.max(12 * scene.zoom, scene.clearTop))
+    // Half the gate's width and height: the window's; the smaller of the
+    // two; the width of a beat's frame; and the rounding of the gate's
+    // corners, the window's own.
+    readonly property real gateX: Math.max(1, width / 2)
+    readonly property real gateY: Math.max(1, height / 2)
     readonly property real gate: Math.min(gateX, gateY)
     readonly property real line: Math.max(1.4 * scene.zoom, gate / 70)
-    readonly property real corner: gate * 0.1
+    readonly property real corner: Math.min(scene.cornerRadius, gate)
     // How many beats ahead are in sight: about a bar.
     readonly property int ahead: Math.max(3, Math.min(6, beats))
     // How far off the furthest frames are, for the rails.
@@ -172,12 +173,13 @@ Item {
                 border.width: frame ? frame.width : 0
                 border.color: frame && frame.accented ? scene.accent : scene.foreground
                 antialiasing: true
-                // A beat's frame carries its number, top left inside.
+                // A beat's frame carries its number, bottom left inside,
+                // clear of the corner buttons at the top of the window.
                 Text {
                     visible: frame !== null && frame.numbered
                     x: tunnel.gate * 0.07 * (frame ? frame.scale : 0)
-                    y: tunnel.gate * 0.06 * (frame ? frame.scale : 0)
-                    transformOrigin: Item.TopLeft
+                    y: parent.height - height - tunnel.gate * 0.06 * (frame ? frame.scale : 0)
+                    transformOrigin: Item.BottomLeft
                     scale: frame ? frame.scale : 1
                     text: frame ? frame.beat + 1 : ""
                     color: frame && frame.accented ? scene.accent : scene.foreground
@@ -188,16 +190,16 @@ Item {
         }
     }
 
-    // The gate, flashing as a beat lands in it.
+    // The gate, the window's border, flashing as a beat lands in it: it
+    // brightens and thickens inwards, as there is no room to grow out.
     Rectangle {
-        readonly property real grow: 1 + 0.035 * tunnel.gateFlash
-        x: tunnel.cx - tunnel.gateX * grow
-        y: tunnel.cy - tunnel.gateY * grow
-        width: 2 * tunnel.gateX * grow
-        height: 2 * tunnel.gateY * grow
-        radius: tunnel.corner * grow
+        x: tunnel.cx - tunnel.gateX
+        y: tunnel.cy - tunnel.gateY
+        width: 2 * tunnel.gateX
+        height: 2 * tunnel.gateY
+        radius: tunnel.corner
         color: "transparent"
-        border.width: (0.7 + 1.1 * tunnel.gateFlash) * tunnel.line
+        border.width: (0.7 + 1.6 * tunnel.gateFlash) * tunnel.line
         border.color: tunnel.gateFlash > 0.05 && tunnel.gateAccent ? scene.accent : scene.foreground
         opacity: 0.22 + 0.6 * tunnel.gateFlash
         antialiasing: true

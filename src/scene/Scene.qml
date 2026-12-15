@@ -31,6 +31,9 @@ Item {
     // A view drawn to fill the window keeps above this clear, and as much
     // at the bottom: the corner buttons are there.
     property real clearTop: 0
+    // How round the window's corners are, as the desktop draws them (none
+    // in full screen), for a view drawn in the window's shape.
+    property real cornerRadius: 0
     // The scene is faded well back behind the controls. What must stand
     // out goes here instead, parented to this layer over it, which fills
     // the window as the view does and is not faded back.
