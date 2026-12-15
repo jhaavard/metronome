@@ -228,6 +228,10 @@ Item {
                         y: -boundingRect.y - boundingRect.height / 2
                         preferredRendererType: Shape.CurveRenderer
                         ShapePath {
+                            // A font may draw a glyph from overlapping
+                            // strokes: filled even-odd, the overlaps would
+                            // show as holes.
+                            fillRule: ShapePath.WindingFill
                             strokeColor: place.silent ? numeral.ink : "transparent"
                             strokeWidth: Math.max(1.5, 2 * counter.zoom)
                             fillColor: place.silent ? "transparent" : Qt.tint(numeral.ink, Qt.rgba(1, 1, 1, numeral.flash))
