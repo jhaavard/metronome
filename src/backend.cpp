@@ -135,12 +135,63 @@ double clickSample(ClickKind kind, int position, int rate) {
 
 } // namespace
 
+// A small bowl struck twice, the second time softer, ringing on for a few
+// seconds: each of its partials (a bowl's, not in tune with each other) is a
+// pair a little apart, so the ring shimmers, and the higher ones die away
+// first. The strikes start softly, and the end fades to nothing.
+QList<float> bellSound(int sampleRate) {
+    struct Partial {
+        double ratio, level, decay, beat;
+    };
+    static constexpr Partial partials[] = {
+        {1.0, 1.0, 2.0, 1.1}, {2.76, 0.38, 1.0, 1.7}, {5.40, 0.14, 0.5, 2.3}, {8.93, 0.05, 0.28, 3.1}};
+    static constexpr double base = 528.0;
+    static constexpr struct {
+        double at, level;
+    } strikes[] = {{0.0, 1.0}, {1.5, 0.7}};
+    static constexpr double length = 7.0;
+    static constexpr double attack = 0.004;
+    static constexpr double fade = 2.0;
+
+    const int rate = std::max(1, sampleRate);
+    QList<float> samples(static_cast<qsizetype>(length * rate));
+    double peak = 0;
+    QList<double> values(samples.size());
+    for (qsizetype i = 0; i < samples.size(); ++i) {
+        const double t = static_cast<double>(i) / rate;
+        double value = 0;
+        for (const auto &strike : strikes) {
+            const double s = t - strike.at;
+            if (s < 0)
+                continue;
+            double ring = 0;
+            for (const Partial &p : partials) {
+                const double f = base * p.ratio;
+                ring += p.level * std::exp(-s / p.decay)
+                        * (std::sin(2 * M_PI * f * s) + 0.5 * std::sin(2 * M_PI * (f + p.beat) * s));
+            }
+            const double onset = s < attack ? std::pow(std::sin(M_PI / 2 * s / attack), 2) : 1.0;
+            value += strike.level * onset * ring;
+        }
+        if (t > length - fade)
+            value *= 0.5 * (1 + std::cos(M_PI * (t - (length - fade)) / fade));
+        values[i] = value;
+        peak = std::max(peak, std::abs(value));
+    }
+    // As loud as an accented click at its loudest.
+    const double gain = peak > 0 ? 0.55 / peak : 0;
+    for (qsizetype i = 0; i < samples.size(); ++i)
+        samples[i] = static_cast<float>(values[i] * gain);
+    return samples;
+}
+
 class ClickAudioGenerator {
 public:
     explicit ClickAudioGenerator(const QAudioFormat &format)
         // A lead-in of one callback period, so the first click never lands in a
         // buffer that was already being rendered when Start was pressed.
-        : m_format(format), m_clock(format.sampleRate(), std::max(1, format.sampleRate() / 20)) {}
+        : m_format(format), m_clock(format.sampleRate(), std::max(1, format.sampleRate() / 20)),
+          m_bell(bellSound(format.sampleRate())) {}
 
     bool start(QAudioSink *sink) {
         switch (m_format.sampleFormat()) {
@@ -192,6 +243,12 @@ public:
         m_generation.fetch_add(1, std::memory_order_acq_rel);
     }
 
+    // Muted, the clicks are silent; the bell still rings.
+    void setClicksMuted(bool muted) { m_clicksMuted.store(muted, std::memory_order_relaxed); }
+
+    // Rings the bell from its start, playing or not.
+    void ringBell() { m_bellRings.fetch_add(1, std::memory_order_acq_rel); }
+
     // Where the clicks are, as of the last buffer rendered.
     ClockPosition position() const {
         ClockPosition p;
@@ -229,46 +286,63 @@ private:
     template<typename T>
     void render(QSpan<T> samples) {
         std::fill(samples.begin(), samples.end(), silence<T>());
-        if (!m_playing.load(std::memory_order_acquire))
+        const int rings = m_bellRings.load(std::memory_order_acquire);
+        if (rings != m_bellRingsHeard) {
+            m_bellRingsHeard = rings;
+            m_bellPosition = 0;
+        }
+        const bool playing = m_playing.load(std::memory_order_acquire);
+        if (!playing && m_bellPosition < 0)
             return;
 
-        const int generation = m_generation.load(std::memory_order_acquire);
-        if (generation != m_audioGeneration) {
-            m_audioGeneration = generation;
-            m_clock.restart();
-            m_clickPosition = -1;
+        if (playing) {
+            const int generation = m_generation.load(std::memory_order_acquire);
+            if (generation != m_audioGeneration) {
+                m_audioGeneration = generation;
+                m_clock.restart();
+                m_clickPosition = -1;
+            }
         }
 
         // One snapshot of the settings per buffer.
         const RampConfig config = loadConfig();
+        const bool muted = m_clicksMuted.load(std::memory_order_relaxed);
         const int channels = std::max(1, m_format.channelCount());
         const qsizetype frameCount = samples.size() / channels;
         const int sampleRate = m_format.sampleRate();
         for (qsizetype frame = 0; frame < frameCount; ++frame) {
-            const BeatClock::Event event = m_clock.tick(config);
-            const bool silent = m_clock.silentBar()
-                             || (event == BeatClock::Beat && (config.silentBeats >> m_clock.beatInBar()) & 1);
-            if (event != BeatClock::None && !silent) {
-                m_clickKind = event == BeatClock::Subdivision ? Offbeat
-                            : (config.accents >> m_clock.beatInBar()) & 1 ? Accent : Normal;
-                m_clickPosition = 0;
-            }
-
             double value = 0.0;
-            if (m_clickPosition >= 0) {
-                value = clickSample(m_clickKind, m_clickPosition++, sampleRate);
-                if (std::isnan(value)) {
-                    value = 0.0;
-                    m_clickPosition = -1;
+            if (playing) {
+                const BeatClock::Event event = m_clock.tick(config);
+                const bool silent = muted || m_clock.silentBar()
+                                 || (event == BeatClock::Beat && (config.silentBeats >> m_clock.beatInBar()) & 1);
+                if (event != BeatClock::None && !silent) {
+                    m_clickKind = event == BeatClock::Subdivision ? Offbeat
+                                : (config.accents >> m_clock.beatInBar()) & 1 ? Accent : Normal;
+                    m_clickPosition = 0;
+                }
+
+                if (m_clickPosition >= 0) {
+                    value = clickSample(m_clickKind, m_clickPosition++, sampleRate);
+                    if (std::isnan(value)) {
+                        value = 0.0;
+                        m_clickPosition = -1;
+                    }
                 }
             }
+            if (m_bellPosition >= 0) {
+                value += m_bell.value(m_bellPosition++);
+                if (m_bellPosition >= m_bell.size())
+                    m_bellPosition = -1;
+            }
 
-            const T sample = convert<T>(value);
+            const T sample = convert<T>(std::clamp(value, -1.0, 1.0));
             for (int channel = 0; channel < channels; ++channel)
                 samples[frame * channels + channel] = sample;
         }
 
-        publish(m_clock.position());
+        if (playing)
+            publish(m_clock.position());
     }
 
     void publish(const ClockPosition &p) {
@@ -324,11 +398,16 @@ private:
     std::atomic<int> m_beatsIntoRamp{0};
     std::atomic<double> m_secondsIntoRamp{0};
     std::atomic<bool> m_silentBar{false};
+    std::atomic<bool> m_clicksMuted{false};
+    std::atomic<int> m_bellRings{0};
     // Only the audio thread touches these.
     BeatClock m_clock;
     int m_audioGeneration = 0;
     int m_clickPosition = -1;
     ClickKind m_clickKind = Normal;
+    const QList<float> m_bell;
+    int m_bellRingsHeard = 0;
+    qsizetype m_bellPosition = -1;
 };
 
 namespace {
@@ -385,6 +464,8 @@ Backend::Backend(const QString &settingsFile, QObject *parent) : QObject(parent)
     m_glass = current.value(QStringLiteral("glass"), m_glass).toBool();
     m_volume = std::clamp(current.value(QStringLiteral("volume"), m_volume).toInt(), 0, 100);
     m_muted = current.value(QStringLiteral("muted"), false).toBool();
+    m_practiceMinutes = std::clamp(current.value(QStringLiteral("practiceMinutes"), 0).toInt(), 0, 180);
+    m_practiceLeftMs = m_practiceMinutes * 60000LL;
     m_view = viewFromSettings(current);
     m_visualOffset = std::clamp(current.value(QStringLiteral("visualOffset"), 0).toInt(), -200, 200);
     m_defaultVisualOffset = m_visualOffset;
@@ -484,6 +565,7 @@ void Backend::saveSettings() {
     stored->setValue(QStringLiteral("glass"), m_glass);
     stored->setValue(QStringLiteral("volume"), m_volume);
     stored->setValue(QStringLiteral("muted"), m_muted);
+    stored->setValue(QStringLiteral("practiceMinutes"), m_practiceMinutes);
     stored->remove(QStringLiteral("sound"));
     stored->setValue(QStringLiteral("view"), m_view);
     stored->remove(QStringLiteral("visualization"));
@@ -647,11 +729,13 @@ void Backend::setMuted(bool muted) {
     m_saveTimer.start();
 }
 
+// Muting silences the clicks alone, in the generator, so the bell still rings.
 void Backend::applyVolume() {
+    if (m_audioSource)
+        m_audioSource->setClicksMuted(m_muted);
     if (m_sink)
-        m_sink->setVolume(m_muted ? 0.0
-                                  : QtAudio::convertVolume(m_volume / 100.0, QtAudio::LogarithmicVolumeScale,
-                                                           QtAudio::LinearVolumeScale));
+        m_sink->setVolume(QtAudio::convertVolume(m_volume / 100.0, QtAudio::LogarithmicVolumeScale,
+                                                 QtAudio::LinearVolumeScale));
 }
 void Backend::cycleSubdivision() { setSubdivision(m_config.subdivision % 6 + 1); }
 void Backend::nudgeSubdivision(int delta) { setSubdivision(m_config.subdivision + delta); }
@@ -681,6 +765,57 @@ void Backend::setVolume(int percent) {
     applyVolume();
     emit volumeChanged();
     m_saveTimer.start();
+}
+
+void Backend::setPracticeMinutes(int minutes) {
+    minutes = std::clamp(minutes, 0, 180);
+    if (m_practiceMinutes == minutes)
+        return;
+    m_practiceMinutes = minutes;
+    emit practiceMinutesChanged();
+    restartPractice();
+    m_saveTimer.start();
+}
+
+void Backend::cyclePracticeMinutes() {
+    static constexpr int lengths[] = {5, 10, 15, 20, 30, 45, 60};
+    for (int minutes : lengths) {
+        if (minutes > m_practiceMinutes) {
+            setPracticeMinutes(minutes);
+            return;
+        }
+    }
+    setPracticeMinutes(0);
+}
+
+void Backend::nudgePracticeMinutes(int delta) { setPracticeMinutes(m_practiceMinutes + delta); }
+
+void Backend::restartPractice() {
+    const int before = practiceRemaining();
+    m_practiceLeftMs = m_practiceMinutes * 60000LL;
+    if (m_practiceClock.isValid())
+        m_practiceClock.restart();
+    if (practiceRemaining() != before)
+        emit practiceRemainingChanged();
+}
+
+// Only time played counts: stopped, the practice waits.
+void Backend::spendPractice(qint64 ms) {
+    if (m_practiceMinutes == 0 || !m_playing || ms <= 0)
+        return;
+    const int before = practiceRemaining();
+    m_practiceLeftMs -= ms;
+    if (m_practiceLeftMs > 0) {
+        if (practiceRemaining() != before)
+            emit practiceRemainingChanged();
+        return;
+    }
+    // Done: the clicks stop, the bell rings, and the next practice is ready.
+    stop();
+    if (m_audioSource)
+        m_audioSource->ringBell();
+    restartPractice();
+    emit practiceFinished();
 }
 
 void Backend::tap() {
@@ -797,6 +932,7 @@ void Backend::togglePlay() {
 
     m_playing = true;
     m_clock.start();
+    m_practiceClock.start();
     m_rendered.clear();
     ensureAudio();
     updateAudioConfig();
@@ -893,6 +1029,8 @@ void Backend::onTick() {
         m_stopAtEnd = false;
         stop();
     }
+    if (m_playing)
+        spendPractice(m_practiceClock.restart());
 }
 
 void Backend::updateAudioConfig() {
@@ -947,6 +1085,7 @@ void Backend::openAudio() {
     if (!m_audioSource) {
         m_audioSource = std::make_unique<ClickAudioGenerator>(m_format);
         m_audioSource->setConfig(m_config);
+        m_audioSource->setClicksMuted(m_muted);
     }
     // The callback emits a continuous sample stream (silence between clicks),
     // and schedules each onset against the audio device's sample clock.

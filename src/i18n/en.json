@@ -65,6 +65,14 @@
   "Playback": "Playback",
   "Polygon": "Polygon",
   "Popcorn": "Popcorn",
+  "Practice for %Ln minutes": {
+    "one": "Practice for %Ln minute",
+    "other": "Practice for %Ln minutes"
+  },
+  "Practice time is up": "Practice time is up",
+  "Practice timer": "Practice timer",
+  "Practice timer off": "Practice timer off",
+  "Practice timer restarted": "Practice timer restarted",
   "Presets": "Presets",
   "Quarter notes": "Quarter notes",
   "Quit": "Quit",
@@ -90,6 +98,7 @@
   "Tap tempo": "Tap tempo",
   "Tempo": "Tempo",
   "then stops": "then stops",
+  "Timer": "Timer",
   "Trace": "Trace",
   "Train": "Train",
   "Tunnel": "Tunnel",

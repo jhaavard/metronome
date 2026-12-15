@@ -577,6 +577,98 @@ private slots:
         QCOMPARE(finished.count(), 1);
     }
 
+    void practiceTimerLengthsAreKept() {
+        {
+            Backend backend(settingsFile());
+            QCOMPARE(backend.practiceMinutes(), 0);
+            QCOMPARE(backend.practiceRemaining(), 0);
+            backend.cyclePracticeMinutes();
+            QCOMPARE(backend.practiceMinutes(), 5);
+            backend.nudgePracticeMinutes(3);
+            QCOMPARE(backend.practiceMinutes(), 8);
+            // From a length between them, C goes on to the next one.
+            backend.cyclePracticeMinutes();
+            QCOMPARE(backend.practiceMinutes(), 10);
+            for (int i = 0; i < 5; ++i)
+                backend.cyclePracticeMinutes();
+            QCOMPARE(backend.practiceMinutes(), 60);
+            backend.cyclePracticeMinutes();
+            QCOMPARE(backend.practiceMinutes(), 0);
+            backend.nudgePracticeMinutes(-1);
+            QCOMPARE(backend.practiceMinutes(), 0);
+            backend.setPracticeMinutes(20);
+            QCOMPARE(backend.practiceRemaining(), 20 * 60);
+        }
+        Backend backend(settingsFile());
+        QCOMPARE(backend.practiceMinutes(), 20);
+        QCOMPARE(backend.practiceRemaining(), 20 * 60);
+    }
+
+    void practiceTimerCountsOnlyWhilePlaying() {
+        Backend backend(settingsFile());
+        backend.setPracticeMinutes(2);
+        QSignalSpy finished(&backend, &Backend::practiceFinished);
+        // Stopped, nothing counts.
+        backend.spendPractice(30000);
+        QCOMPARE(backend.practiceRemaining(), 120);
+        backend.togglePlay();
+        backend.spendPractice(30000);
+        QVERIFY(backend.practiceRemaining() <= 90 && backend.practiceRemaining() > 85);
+        // A pause keeps what is left.
+        backend.stop();
+        const int left = backend.practiceRemaining();
+        backend.togglePlay();
+        QVERIFY(backend.practiceRemaining() >= left - 1);
+        // At the end the clicks stop, and the next practice is ready.
+        backend.spendPractice(90000);
+        QVERIFY(!backend.playing());
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(backend.practiceRemaining(), 120);
+        // A new length, or a restart, starts from the whole of it.
+        backend.togglePlay();
+        backend.spendPractice(30000);
+        backend.restartPractice();
+        QCOMPARE(backend.practiceRemaining(), 120);
+        backend.stop();
+        // Off, it never ends a practice.
+        backend.setPracticeMinutes(0);
+        backend.togglePlay();
+        backend.spendPractice(3600000);
+        QVERIFY(backend.playing());
+        QCOMPARE(finished.count(), 1);
+        backend.stop();
+    }
+
+    void practiceTimerRunsOutInRealTime() {
+        Backend backend(settingsFile());
+        backend.setPracticeMinutes(1);
+        backend.togglePlay();
+        QTRY_VERIFY(backend.practiceRemaining() < 60);
+        backend.spendPractice(59000);
+        QTRY_VERIFY(!backend.playing());
+    }
+
+    void theBellRingsSoftlyAndFades() {
+        const int rate = 48000;
+        const QList<float> bell = bellSound(rate);
+        // A few seconds long.
+        QVERIFY(bell.size() >= 4 * rate && bell.size() <= 10 * rate);
+        float peak = 0;
+        for (float sample : bell)
+            peak = std::max(peak, std::abs(sample));
+        // No louder than a click, and no harder than a soft strike: the
+        // first samples rise from nothing.
+        QVERIFY(peak > 0.4f && peak <= 0.56f);
+        QVERIFY(std::abs(bell.first()) < 0.01f);
+        QVERIFY(std::abs(bell.at(rate / 2000)) < peak);
+        // Still ringing after two seconds, and gone at the end.
+        float later = 0;
+        for (qsizetype i = 2 * rate; i < 2 * rate + rate / 10; ++i)
+            later = std::max(later, std::abs(bell.at(i)));
+        QVERIFY(later > 0.05f);
+        QVERIFY(std::abs(bell.last()) < 0.001f);
+    }
+
     void tapsAreCounted() {
         Backend backend(settingsFile());
         QSignalSpy taps(&backend, &Backend::tapped);
@@ -1055,6 +1147,35 @@ private slots:
             backend.stop();
         }
         QCOMPARE(backend.view(), first);
+
+        // The practice timer: C sets it, its button too, and what is left
+        // shows at the top once the note about it has gone.
+        {
+            auto *practiceButton = item(window->contentItem(), "practiceButton");
+            auto *practiceRemaining = item(window->contentItem(), "practiceRemaining");
+            QVERIFY(practiceButton && practiceRemaining);
+            QVERIFY(!practiceRemaining->isVisible());
+            QTest::keyClick(window, Qt::Key_C);
+            QCOMPARE(backend.practiceMinutes(), 5);
+            QCOMPARE(toast->property("text").toString(), QString("Practice for 5 minutes"));
+            QTest::mouseClick(window, Qt::LeftButton, {}, practiceButton->mapToScene(QPointF(11, 11)).toPoint());
+            QCOMPARE(backend.practiceMinutes(), 10);
+            const QPoint at = practiceButton->mapToScene(QPointF(11, 11)).toPoint();
+            QWheelEvent scroll(at, window->mapToGlobal(at), {}, {0, -120}, Qt::NoButton, Qt::NoModifier,
+                               Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(window, &scroll);
+            QCOMPARE(backend.practiceMinutes(), 9);
+            QTRY_VERIFY_WITH_TIMEOUT(practiceRemaining->isVisible(), 3000);
+            QCOMPARE(practiceRemaining->property("text").toString(), QString("9:00"));
+            backend.togglePlay();
+            backend.spendPractice(9 * 60 * 1000);
+            QVERIFY(!backend.playing());
+            QCOMPARE(toast->property("text").toString(), QString("Practice time is up"));
+            QVERIFY(!practiceRemaining->isVisible());
+            QTest::keyClick(window, Qt::Key_C, Qt::ShiftModifier);
+            QCOMPARE(toast->property("text").toString(), QString("Practice timer restarted"));
+            backend.setPracticeMinutes(0);
+        }
 
         // While playing, the settings fade after a moment and come back on a change.
         auto *settings = item(window->contentItem(), "settings");

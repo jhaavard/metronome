@@ -49,6 +49,9 @@ struct RampProgress {
 };
 RampProgress rampProgress(const RampConfig &config, int beatsIn, double secondsIn);
 
+// The bell that ends a practice, as mono samples at this rate, from -1 to 1.
+QList<float> bellSound(int sampleRate);
+
 // Where the clicks are: beats is how many have sounded (0 before the first),
 // bars how many bars have begun.
 struct ClockPosition {
@@ -147,6 +150,10 @@ class Backend : public QObject {
     Q_PROPERTY(int presetSlots READ presetSlots CONSTANT)
     Q_PROPERTY(int presetRevision READ presetRevision NOTIFY presetsChanged)
     Q_PROPERTY(int configRevision READ configRevision NOTIFY configRevisionChanged)
+    // The practice timer: how long a practice is, in minutes (0 when off),
+    // and how many seconds of it are left.
+    Q_PROPERTY(int practiceMinutes READ practiceMinutes WRITE setPracticeMinutes NOTIFY practiceMinutesChanged)
+    Q_PROPERTY(int practiceRemaining READ practiceRemaining NOTIFY practiceRemainingChanged)
 
 public:
     enum RampMode { Off = 0, Continuous = 1, Step = 2 };
@@ -200,6 +207,8 @@ public:
     int presetRevision() const { return m_presetRevision; }
     int configRevision() const { return m_configRevision; }
     const RampConfig &config() const { return m_config; }
+    int practiceMinutes() const { return m_practiceMinutes; }
+    int practiceRemaining() const { return static_cast<int>((m_practiceLeftMs + 999) / 1000); }
 
     void setStartBpm(int bpm);
     void setEndBpm(int bpm);
@@ -217,6 +226,7 @@ public:
     void setVolume(int percent);
     void setRampEnd(int end);
     void setVisualOffset(int ms);
+    void setPracticeMinutes(int minutes);
 
     Q_INVOKABLE void togglePlay();
     Q_INVOKABLE void stop();
@@ -248,6 +258,14 @@ public:
     Q_INVOKABLE void nudgeSubdivision(int delta);
     Q_INVOKABLE void nudgeVolume(int delta);
     Q_INVOKABLE void nudgeVisualOffset(int delta);
+    // Off, then 5, 10, 15, 20, 30, 45 and 60 minutes.
+    Q_INVOKABLE void cyclePracticeMinutes();
+    Q_INVOKABLE void nudgePracticeMinutes(int delta);
+    // The whole practice is left again.
+    Q_INVOKABLE void restartPractice();
+    // Counts this much practice, while playing; at the end the clicks stop
+    // and the bell rings. The tests call it to skip ahead.
+    void spendPractice(qint64 ms);
     // The clicks are on this output now (its id and name), as the audio
     // opens on it; the tests call it without a device.
     void useOutput(const QByteArray &id, const QString &name);
@@ -294,6 +312,10 @@ signals:
     void visualOffsetChanged();
     // The clicks moved to another output (not when the first one opens).
     void outputChanged();
+    void practiceMinutesChanged();
+    void practiceRemainingChanged();
+    // The practice timer ran out: the clicks stopped and the bell rang.
+    void practiceFinished();
 
 private:
     std::unique_ptr<QSettings> settings() const;
@@ -333,6 +355,10 @@ private:
     std::array<QVariantMap, 9> m_presets;
 
     int m_volume = 85;
+    int m_practiceMinutes = 0;
+    qint64 m_practiceLeftMs = 0;
+    // Time played since the practice was last counted.
+    QElapsedTimer m_practiceClock;
     QList<qint64> m_taps;
     int m_tapCount = 0;
     QElapsedTimer m_tapClock;

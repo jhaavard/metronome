@@ -80,7 +80,8 @@ Panel {
                         ["Enter", qsTr("Tap tempo")],
                         ["D", qsTr("Subdivision")],
                         ["- =", qsTr("Volume")],
-                        ["M", qsTr("Mute")]
+                        ["M", qsTr("Mute")],
+                        ["C", qsTr("Timer")]
                     ]
                 }
 

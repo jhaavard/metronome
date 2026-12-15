@@ -12,6 +12,8 @@ Item {
     property string label
     property string key
     signal activated
+    // Scrolled over, for a button that sets an amount.
+    signal stepped(int steps, bool big)
     implicitWidth: 22 * Style.textZoom
     implicitHeight: implicitWidth
     Icon {
@@ -27,13 +29,15 @@ Item {
             button.draw(context)
         }
     }
-    MouseArea {
+    WheelArea {
         id: area
         anchors.fill: parent
         anchors.margins: -6
+        acceptedButtons: Qt.LeftButton
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: button.activated()
+        onStepped: (steps, big) => button.stepped(steps, big)
     }
     ToolTip.visible: area.containsMouse
     ToolTip.delay: 500

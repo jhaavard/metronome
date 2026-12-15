@@ -180,9 +180,11 @@ ApplicationWindow {
             win.showFullScreen()
     }
 
-    // A short note at the top, for what nothing else on screen shows.
-    function notify(text) {
+    // A short note at the top, for what nothing else on screen shows; it
+    // stays a little longer when given how long, in milliseconds.
+    function notify(text, duration) {
         toast.text = text
+        toastTimer.interval = duration === undefined ? 1400 : duration
         toastTimer.restart()
     }
     Timer { id: toastTimer; interval: 1400 }
@@ -203,6 +205,12 @@ ApplicationWindow {
         function onOutputChanged() { win.notify(qsTr("%1: %2").arg(backend.outputName).arg(win.syncLabel())) }
         function onTapped(count) { win.notify(qsTr("Tap %1").arg(count)) }
         function onRampFinished() { win.notify(qsTr("Reached %1 BPM").arg(backend.endBpm)) }
+        function onPracticeMinutesChanged() {
+            win.notify(backend.practiceMinutes > 0 ? qsTr("Practice for %Ln minutes", "", backend.practiceMinutes)
+                                                   : qsTr("Practice timer off"))
+        }
+        // The clicks have stopped and the bell rings.
+        function onPracticeFinished() { win.notify(qsTr("Practice time is up"), 5000) }
     }
 
     // Shortcuts
@@ -236,6 +244,15 @@ ApplicationWindow {
     Shortcut { sequence: "T"; onActivated: backend.toggleRampByTime() }
     Shortcut { sequence: "E"; onActivated: backend.cycleRampEnd() }
     Shortcut { sequence: "M"; onActivated: backend.toggleMute() }
+    Shortcut { sequence: "C"; onActivated: backend.cyclePracticeMinutes() }
+    Shortcut {
+        sequence: "Shift+C"
+        enabled: backend.practiceMinutes > 0
+        onActivated: {
+            backend.restartPractice()
+            win.notify(qsTr("Practice timer restarted"))
+        }
+    }
     Shortcut { sequence: "Shift+M"; onActivated: backend.cycleGap() }
     Shortcut { sequence: "G"; onActivated: backend.toggleGlass() }
     Shortcut { sequence: "D"; onActivated: backend.cycleSubdivision() }
@@ -310,6 +327,36 @@ ApplicationWindow {
                 context.stroke()
             }
             onActivated: win.togglePopup(presetPopup)
+        }
+
+        // The practice timer, beside the presets: click for the next
+        // length, scroll to change it by a minute.
+        IconButton {
+            objectName: "practiceButton"
+            anchors.left: presetsHint.right
+            anchors.leftMargin: 14
+            anchors.verticalCenter: presetsHint.verticalCenter
+            opacity: win.chromeOpacity
+            key: "C"
+            label: qsTr("Practice timer")
+            // A stopwatch.
+            draw: context => {
+                context.beginPath()
+                context.arc(11, 12.5, 7, 0, 2 * Math.PI)
+                context.stroke()
+                context.beginPath()
+                context.moveTo(9, 3)
+                context.lineTo(13, 3)
+                context.moveTo(11, 3)
+                context.lineTo(11, 5.5)
+                context.moveTo(11, 12.5)
+                context.lineTo(11, 8.5)
+                context.moveTo(16.4, 6.4)
+                context.lineTo(17.6, 5.2)
+                context.stroke()
+            }
+            onActivated: backend.cyclePracticeMinutes()
+            onStepped: (steps, big) => backend.nudgePracticeMinutes(steps * (big ? 5 : 1))
         }
 
         Row {
@@ -440,6 +487,23 @@ ApplicationWindow {
             color: theme.foreground
             font.pixelSize: win.textM
             opacity: toastTimer.running ? win.inkHigh : 0
+        }
+
+        // What is left of the practice, where the notes show; it stays,
+        // quietly, while playing, and gives way to a note.
+        Label {
+            objectName: "practiceRemaining"
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.top
+            anchors.topMargin: 22
+            visible: backend.practiceMinutes > 0 && !toastTimer.running && !backend.audioFailed
+            text: win.timeLabel(backend.practiceRemaining)
+            color: theme.foreground
+            opacity: win.resting ? win.inkLow : win.inkMid
+            Behavior on opacity { NumberAnimation { duration: 400 } }
+            font.pixelSize: win.textM
+            font.features: { "tnum": 1 }
+            Accessible.name: qsTr("Practice timer") + " " + text
         }
 
         Label {
