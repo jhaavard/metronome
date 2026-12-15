@@ -24,6 +24,18 @@ target_include_directories(tempo_core PUBLIC src)
 target_link_libraries(tempo_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus Qt6::Multimedia)
 target_compile_options(tempo_core PUBLIC -Wall -Wextra)
+# Automoc reruns only when a file it already knew changes, so a new header
+# with Q_OBJECT, older than its last run, would never get its moc and fail
+# to link. When the sources come or go, its timestamp is dropped so it runs.
+list(JOIN tempo_sources "\n" tempo_source_list)
+set(tempo_source_record ${CMAKE_CURRENT_BINARY_DIR}/tempo_sources.txt)
+if(EXISTS ${tempo_source_record})
+  file(READ ${tempo_source_record} tempo_known_sources)
+endif()
+if(NOT tempo_known_sources STREQUAL tempo_source_list)
+  file(WRITE ${tempo_source_record} "${tempo_source_list}")
+  file(REMOVE ${CMAKE_CURRENT_BINARY_DIR}/tempo_core_autogen/timestamp)
+endif()
 
 # The QML, as the Tempo module: the window and its parts (src/ui), the
 # views and the types they use, compiled as it builds and checked by `cmake --build build --target
