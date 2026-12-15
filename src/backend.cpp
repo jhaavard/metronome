@@ -430,9 +430,11 @@ static QString viewFromSettings(const QVariantMap &current) {
     QString name = current.contains(QStringLiteral("view"))
                              ? current.value(QStringLiteral("view")).toString()
                              : numbered.value(current.value(QStringLiteral("visualization"), -1).toInt());
-    // Zen was called Blank.
+    // Some views have been renamed: Zen was called Blank, and Heartbeat Trace.
     if (name == QStringLiteral("Blank"))
         name = QStringLiteral("Zen");
+    else if (name == QStringLiteral("Trace"))
+        name = QStringLiteral("Heartbeat");
     return Views::names().contains(name) ? name : Views::fallback();
 }
 

@@ -1,6 +1,6 @@
 #version 440
 
-// The Trace view's screen: its line, drawn once for the bar, lit by the
+// The Heartbeat view's screen: its line, drawn once for the bar, lit by the
 // sweep. Bright just behind the cursor, fading back round like a screen's
 // afterglow to a gap just ahead of it; flat where the cursor has not yet
 // drawn since Start; after Stop, flat where the cursor has swept since, then

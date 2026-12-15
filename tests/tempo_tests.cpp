@@ -388,6 +388,35 @@ private slots:
         QCOMPARE(backend.view(), QString("Zen"));
     }
 
+    // Heartbeat was called Trace: a view saved by that name shows Heartbeat.
+    void traceIsNowHeartbeat() {
+        const QString file = settingsFile();
+        {
+            QSettings stored(file, QSettings::IniFormat);
+            stored.setValue("current/view", "Trace");
+        }
+        Backend backend(file);
+        QCOMPARE(backend.view(), QString("Heartbeat"));
+    }
+
+    // Every shader the QML names is built into the app: a missing one
+    // draws nothing, and says nothing where the tests run.
+    void everyShaderNamedIsBuiltIn() {
+        static const QRegularExpression named("(?:fragment|vertex)Shader:\\s*\"(qrc:/[^\"]+)\"");
+        int found = 0;
+        for (QDirIterator it(":/qt/qml/Tempo", {"*.qml"}, QDir::Files, QDirIterator::Subdirectories); it.hasNext();) {
+            QFile file(it.next());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QString text = QString::fromUtf8(file.readAll());
+            for (auto match = named.globalMatch(text); match.hasNext();) {
+                const QString path = match.next().captured(1).mid(3);
+                QVERIFY2(QFile::exists(path), qPrintable(file.fileName() + " names " + path));
+                ++found;
+            }
+        }
+        QVERIFY(found > 0);
+    }
+
     void viewsAreFoundFromTheirFiles() {
         const QStringList views = Views::names();
         QVERIFY(views.size() >= 2);
@@ -408,7 +437,7 @@ private slots:
     // changed: a view still here is found by name, one gone falls back to
     // the usual one, and so does a name that is no longer a view.
     void anOldViewNumberCarriesOver() {
-        for (const auto &[number, view] : {std::pair{12, "Tunnel"}, std::pair{6, "Drops"}, std::pair{0, "Tunnel"},
+        for (const auto &[number, view] : {std::pair{12, "Tunnel"}, std::pair{6, "Drops"}, std::pair{7, "Heartbeat"}, std::pair{0, "Tunnel"},
                                            std::pair{3, "Tunnel"}, std::pair{5, "Tunnel"}, std::pair{8, "Tunnel"}}) {
             QFile::remove(settingsFile());
             {
@@ -1133,13 +1162,13 @@ private slots:
         QTest::keyClick(window, Qt::Key_Right);
         QCOMPARE(backend.beatsPerBar(), 5);
 
-        // Silencing a beat takes its heartbeat off the Trace: with every
+        // Silencing a beat takes its heartbeat off the Heartbeat: with every
         // beat silent, the line is flat but for the clicks between beats.
         {
-            while (backend.view() != "Trace")
+            while (backend.view() != "Heartbeat")
                 QTest::keyClick(window, Qt::Key_V);
             auto *viewLoader = item(window->contentItem(), "viewLoader");
-            QTRY_COMPARE(viewLoader->property("item").value<QObject *>()->property("title").toString(), QString("Trace"));
+            QTRY_COMPARE(viewLoader->property("item").value<QObject *>()->property("title").toString(), QString("Heartbeat"));
             QObject *trace = viewLoader->property("item").value<QObject *>();
             auto highest = [&] {
                 double top = 1e9;

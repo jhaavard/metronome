@@ -1,4 +1,4 @@
-// Trace: the bar as a heart monitor's sweep. A cursor crosses the screen
+// Heartbeat: the bar as a heart monitor's sweep. A cursor crosses the screen
 // once a bar, drawing a glowing line in which every click is a beat of a
 // heart: a tall spike on a beat, taller and in the accent colour on an
 // accent, a small blip between beats, and nothing on a silent beat.
@@ -18,9 +18,9 @@ import QtQuick
 import Tempo
 
 Item {
-    id: trace
+    id: monitor
     // Its name, as V shows it.
-    readonly property string title: qsTr("Trace")
+    readonly property string title: qsTr("Heartbeat")
     // Everything this view knows of the app (Scene.qml).
     required property Scene scene
     readonly property int beats: scene.beatsPerBar
@@ -41,7 +41,7 @@ Item {
     // The timeline, in beats (BeatTimeline.qml).
     BeatTimeline {
         id: timeline
-        scene: trace.scene
+        scene: monitor.scene
     }
     property alias position: timeline.position
     property alias target: timeline.target
@@ -87,7 +87,7 @@ Item {
     Component.onCompleted: rebuild()
     Connections {
         target: scene
-        function onZoomChanged() { trace.rebuild() }
+        function onZoomChanged() { monitor.rebuild() }
     }
 
     function mod(a, b) { return ((a % b) + b) % b }
@@ -136,16 +136,16 @@ Item {
     Connections {
         target: timeline
         function onClicked(count, afresh) {
-            if (!trace.begun) {
+            if (!monitor.begun) {
                 // The first click caught: the drawing starts here.
-                trace.begun = true
-                trace.drawnFrom = trace.mod((trace.side + trace.lead - 0.1) / trace.beats, 1)
-                trace.drawnBase = trace.position
+                monitor.begun = true
+                monitor.drawnFrom = monitor.mod((monitor.side + monitor.lead - 0.1) / monitor.beats, 1)
+                monitor.drawnBase = monitor.position
             }
             const i = scene.beat - 1
             if ((scene.silentBeats >> i) & 1)
                 return
-            trace.flashAccent = (scene.accents >> i) & 1
+            monitor.flashAccent = (scene.accents >> i) & 1
             flashAnimation.restart()
         }
     }
@@ -153,43 +153,43 @@ Item {
         target: scene
         function onPlayingChanged() {
             if (scene.playing) {
-                trace.drawn = 0
-                trace.begun = false
+                monitor.drawn = 0
+                monitor.begun = false
             }
             if (!scene.playing) {
                 // Flatline from where the cursor is now.
-                trace.stopCursor = trace.target > 0 ? trace.mod((trace.along + trace.lead) / trace.beats, 1) : 0
-                trace.swept = trace.target > 0 ? 0 : 1
-                trace.settled = 0
+                monitor.stopCursor = monitor.target > 0 ? monitor.mod((monitor.along + monitor.lead) / monitor.beats, 1) : 0
+                monitor.swept = monitor.target > 0 ? 0 : 1
+                monitor.settled = 0
             }
             timeline.reset()
         }
         // A click on a beat can change its accent and its silence at once:
         // redrawn once both are in.
-        function onAccentsChanged() { Qt.callLater(trace.rebuild) }
-        function onSilentBeatsChanged() { Qt.callLater(trace.rebuild) }
+        function onAccentsChanged() { Qt.callLater(monitor.rebuild) }
+        function onSilentBeatsChanged() { Qt.callLater(monitor.rebuild) }
     }
     Connections {
         target: scene
         function onColorsChanged() { screen.requestPaint() }
     }
     Clock {
-        running: scene.playing || trace.flatlining
+        running: scene.playing || monitor.flatlining
         onAdvanced: ms => {
             if (scene.playing) {
                 timeline.advance(ms)
-                trace.drawn = trace.begun ? Math.min(1, (trace.position - trace.drawnBase + 0.1) / trace.beats) : 0
-            } else if (trace.swept < 1) {
+                monitor.drawn = monitor.begun ? Math.min(1, (monitor.position - monitor.drawnBase + 0.1) / monitor.beats) : 0
+            } else if (monitor.swept < 1) {
                 // Sweeping on at the tempo it stopped at.
-                trace.swept = Math.min(1, trace.swept + ms / (trace.beats * scene.beatMs))
+                monitor.swept = Math.min(1, monitor.swept + ms / (monitor.beats * scene.beatMs))
             } else {
-                trace.settled = Math.min(1, trace.settled + ms / 700)
+                monitor.settled = Math.min(1, monitor.settled + ms / 700)
             }
         }
     }
     NumberAnimation {
         id: flashAnimation
-        target: trace; property: "flash"; from: 1; to: 0
+        target: monitor; property: "flash"; from: 1; to: 0
         duration: Math.min(450, scene.beatMs * 0.8)
         easing.type: Easing.OutCubic
     }
@@ -231,16 +231,16 @@ Item {
             onPaint: {
                 const context = getContext("2d")
                 context.clearRect(0, 0, width, height)
-                const points = trace.line
+                const points = monitor.line
                 if (points.length < 2)
                     return
                 screen.stroke(context, points, 0, points.length - 1, scene.foreground)
                 // Accented beats' spikes again, in the accent colour.
-                const perBeat = (points.length - 1) / trace.beats
-                for (let j = 0; j < trace.beats; ++j) {
+                const perBeat = (points.length - 1) / monitor.beats
+                for (let j = 0; j < monitor.beats; ++j) {
                     if (!((scene.accents >> j) & 1) || ((scene.silentBeats >> j) & 1))
                         continue
-                    const centre = (j + trace.lead) * perBeat
+                    const centre = (j + monitor.lead) * perBeat
                     screen.stroke(context, points, Math.max(0, Math.floor(centre - 0.09 * perBeat)),
                                   Math.min(points.length - 1, Math.ceil(centre + 0.11 * perBeat)), scene.accent)
                 }
@@ -255,8 +255,8 @@ Item {
             onPaint: {
                 const context = getContext("2d")
                 context.clearRect(0, 0, width, height)
-                const level = trace.level
-                screen.stroke(context, [{ x: trace.start, y: level }, { x: trace.start + trace.span, y: level }],
+                const level = monitor.level
+                screen.stroke(context, [{ x: monitor.start, y: level }, { x: monitor.start + monitor.span, y: level }],
                               0, 1, scene.foreground)
             }
         }
@@ -264,40 +264,40 @@ Item {
             anchors.fill: parent
             property var line: ShaderEffectSource { sourceItem: lineArt; hideSource: true }
             property var flatLine: ShaderEffectSource { sourceItem: flatArt; hideSource: true }
-            property real start: trace.start / Math.max(1, width)
-            property real span: trace.span / Math.max(1, width)
-            property real cursor: trace.cursorNow()
-            property real gap: 9 * scene.zoom / Math.max(1, trace.span)
+            property real start: monitor.start / Math.max(1, width)
+            property real span: monitor.span / Math.max(1, width)
+            property real cursor: monitor.cursorNow()
+            property real gap: 9 * scene.zoom / Math.max(1, monitor.span)
             property real playing: scene.playing ? 1 : 0
-            property real settle: trace.swept < 1 ? 0 : trace.settled
-            property real stopCursor: trace.stopCursor
-            property real swept: trace.swept
-            property real drawnFrom: trace.drawnFrom
-            property real drawn: trace.drawn
-            fragmentShader: "qrc:/shaders/trace.frag.qsb"
+            property real settle: monitor.swept < 1 ? 0 : monitor.settled
+            property real stopCursor: monitor.stopCursor
+            property real swept: monitor.swept
+            property real drawnFrom: monitor.drawnFrom
+            property real drawn: monitor.drawn
+            fragmentShader: "qrc:/shaders/heartbeat.frag.qsb"
         }
     }
 
     // The dot on the line at the cursor, with a halo that swells on a click.
     Rectangle {
         id: halo
-        visible: scene.playing && trace.begun
-        width: (8 + 18 * trace.flash) * scene.zoom
+        visible: scene.playing && monitor.begun
+        width: (8 + 18 * monitor.flash) * scene.zoom
         height: width
         radius: width / 2
         x: dot.x + dot.width / 2 - width / 2
         y: dot.y + dot.height / 2 - height / 2
-        color: trace.flashAccent ? scene.accent : scene.foreground
-        opacity: 0.35 * trace.flash
+        color: monitor.flashAccent ? scene.accent : scene.foreground
+        opacity: 0.35 * monitor.flash
     }
     Rectangle {
         id: dot
-        visible: (scene.playing && trace.begun) || trace.swept < 1
+        visible: (scene.playing && monitor.begun) || monitor.swept < 1
         width: 6 * scene.zoom
         height: width
         radius: width / 2
-        x: (scene.playing ? trace.xAt(trace.along) : trace.start + trace.mod(trace.stopCursor + trace.swept, 1) * trace.span) - width / 2
-        y: (scene.playing ? trace.level - trace.rise(trace.along) : trace.level) - height / 2
+        x: (scene.playing ? monitor.xAt(monitor.along) : monitor.start + monitor.mod(monitor.stopCursor + monitor.swept, 1) * monitor.span) - width / 2
+        y: (scene.playing ? monitor.level - monitor.rise(monitor.along) : monitor.level) - height / 2
         color: scene.foreground
     }
 }
