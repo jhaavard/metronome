@@ -44,12 +44,17 @@ were removed (they are in git at `cc746a6`).
 - **Panels:** presets (P, nine slots), settings (S), help (H), laid out as in
   the small window at every size.
 - **Look:** follows the Omarchy theme live, kept legible in every one; glass (G).
-- **Sound:** follows the default output; visual sync is kept for each output.
+- **Sound:** goes to the output picked in the settings (`chooseOutput`), or the
+  default, also while the picked one is away. On a picked output that is not the
+  default, the volume is that output's own (`src/speakervolume.*`), as the
+  volume keys only reach the default; the user chose this over moving the
+  system's default. The beats wait for its own delay, and
+  a visual sync set by hand is kept for each output.
 
 ## How it's built
 
 - `src/backend.{h,cpp}`: state, settings, presets, timer, and the audio.
-  `ClickAudioGenerator` places clicks by counting samples in `QAudioSink`'s callback;
+  `ClickAudioGenerator` places clicks by counting samples in the output's callback (PipeWire, or `QAudioSink` without it);
   `BeatClock` is the tempo and ramp logic, tested on its own.
 - `src/Main.qml` is the window; `src/ui/` its parts and panels; `src/views/` one
   file a view, found by file name (README, "Adding a view").
@@ -58,7 +63,8 @@ were removed (they are in git at `cc746a6`).
   `TapePiece` are the number tape that Bounce and Popcorn share.
 - `src/waterline` is Drops' water, `src/glyphs` finds where the Bounce's ball
   meets a digit's ink, `src/theme` the palette and contrast.
-- `tests/tempo_tests.cpp`: 46 tests, about 15 s. One drives the real window and
+- `tests/audio_tests.cpp`: the PipeWire output, against a silent server of its own.
+- `tests/tempo_tests.cpp`: 49 tests, about 15 s. One drives the real window and
   fails on any QML warning. CI runs them on every push.
 
 ## Worth knowing
@@ -77,13 +83,14 @@ were removed (they are in git at `cc746a6`).
 
 ## Open threads
 
-- **Visual sync is at its limit.** The user's saved values are −200 ms for the
-  screen's speakers, which is as far as it goes, and −100 ms for the JBL. The
-  same direction on both suggests the app overestimates the delay: it takes the
-  whole of `QAudioSink`'s buffer as latency (`openAudio()`). Not investigated.
-  Sightread had a similar problem and got from 43 ms chunks to 5 ms with a
-  direct PipeWire stream (`~/Work/sightread/src/pipewireoutput.{h,cpp}`).
-  Changing the latency makes the saved sync values wrong.
+- **Visual sync, to confirm by ear.** The app used to take the whole of
+  `QAudioSink`'s 250 ms buffer as delay, so the user had to set −200 ms (the
+  limit) on the screen's speakers and −100 on the JBL. Sound now goes straight
+  to PipeWire (`src/pipewireoutput.*`, shared with Sight Read), which reports
+  the delay: the beats wait 10 ms on the screen's speakers and 145 on the JBL,
+  where the user's own setting came to 150. Syncs start again from 0
+  (`syncTrim`, `outputSync`); the old values stay in the settings file unread.
+  Not yet judged by the user.
 - **Not confirmed by the user:** the changes of 2026-12-18. The Tunnel's
   fade-in, and Bounce and Popcorn moving in the small window, were never
   watched on a real screen either.

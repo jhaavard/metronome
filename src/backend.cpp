@@ -1,4 +1,6 @@
 #include "backend.h"
+#include "pipewireoutput.h"
+#include "speakervolume.h"
 #include "views.h"
 
 #include <QMediaDevices>
@@ -249,6 +251,16 @@ public:
     // Rings the bell from its start, playing or not.
     void ringBell() { m_bellRings.fetch_add(1, std::memory_order_acq_rel); }
 
+    // How loud, from 0 to 1.
+    void setGain(double gain) { m_gain.store(gain, std::memory_order_relaxed); }
+
+    // Fills interleaved float samples, for PipeWire.
+    void renderFloat(float *samples, int frames) {
+        render(QSpan<float>(samples, qsizetype(frames) * std::max(1, m_format.channelCount())));
+    }
+    // How much was asked for last, in ms.
+    double chunkMs() const { return m_chunkFrames.load(std::memory_order_relaxed) * 1000.0 / m_format.sampleRate(); }
+
     // Where the clicks are, as of the last buffer rendered.
     ClockPosition position() const {
         ClockPosition p;
@@ -286,6 +298,7 @@ private:
     template<typename T>
     void render(QSpan<T> samples) {
         std::fill(samples.begin(), samples.end(), silence<T>());
+        m_chunkFrames.store(int(samples.size() / std::max(1, m_format.channelCount())), std::memory_order_relaxed);
         const int rings = m_bellRings.load(std::memory_order_acquire);
         if (rings != m_bellRingsHeard) {
             m_bellRingsHeard = rings;
@@ -310,7 +323,10 @@ private:
         const int channels = std::max(1, m_format.channelCount());
         const qsizetype frameCount = samples.size() / channels;
         const int sampleRate = m_format.sampleRate();
+        const double gain = m_gain.load(std::memory_order_relaxed);
         for (qsizetype frame = 0; frame < frameCount; ++frame) {
+            // Eased over a few ms, so changing it does not crackle.
+            m_gainNow += (gain - m_gainNow) * 0.005;
             double value = 0.0;
             if (playing) {
                 const BeatClock::Event event = m_clock.tick(config);
@@ -336,7 +352,7 @@ private:
                     m_bellPosition = -1;
             }
 
-            const T sample = convert<T>(std::clamp(value, -1.0, 1.0));
+            const T sample = convert<T>(std::clamp(value * m_gainNow, -1.0, 1.0));
             for (int channel = 0; channel < channels; ++channel)
                 samples[frame * channels + channel] = sample;
         }
@@ -374,6 +390,9 @@ private:
     }
 
     QAudioFormat m_format;
+    std::atomic<double> m_gain{1};
+    double m_gainNow = 1;
+    std::atomic<int> m_chunkFrames{0};
     std::atomic<int> m_startBpm{80};
     std::atomic<int> m_endBpm{120};
     std::atomic<int> m_beatsPerBar{4};
@@ -469,11 +488,16 @@ Backend::Backend(const QString &settingsFile, QObject *parent) : QObject(parent)
     m_practiceMinutes = std::clamp(current.value(QStringLiteral("practiceMinutes"), 0).toInt(), 0, 180);
     m_practiceLeftMs = m_practiceMinutes * 60000LL;
     m_view = viewFromSettings(current);
-    m_visualOffset = std::clamp(current.value(QStringLiteral("visualOffset"), 0).toInt(), -200, 200);
+    // Settings from before the output's delay was known (visualOffset and
+    // visualSync) made up for a wrong one, so they are
+    // left in the file but not read.
+    m_visualOffset = std::clamp(current.value(QStringLiteral("syncTrim"), 0).toInt(), -200, 200);
     m_defaultVisualOffset = m_visualOffset;
+    m_chosenId = current.value(QStringLiteral("output")).toString().toUtf8();
+    m_chosenName = current.value(QStringLiteral("outputName")).toString();
     // The sync for each output, by its id (encoded, as an id may hold
     // characters a settings key cannot).
-    stored->beginGroup(QStringLiteral("visualSync"));
+    stored->beginGroup(QStringLiteral("outputSync"));
     for (const QString &key : stored->childKeys())
         m_visualOffsets.insert(QByteArray::fromBase64(key.toLatin1(), QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals),
                                std::clamp(stored->value(key).toInt(), -200, 200));
@@ -494,9 +518,19 @@ Backend::Backend(const QString &settingsFile, QObject *parent) : QObject(parent)
     // Open the output stream while the app is idle. Starting it on the first
     // beat can take long enough for the click to be lost on some audio servers.
     ensureAudio();
+    m_retry.setSingleShot(true);
+    m_retry.setInterval(2000);
+    connect(&m_retry, &QTimer::timeout, this, [this] {
+        // Not into a run that goes on without sound.
+        if (m_playing || (ensureAudio(), m_audioFailed))
+            m_retry.start();
+    });
     if (!m_audioOff) {
         m_devices = new QMediaDevices(this);
-        connect(m_devices, &QMediaDevices::audioOutputsChanged, this, &Backend::followDefaultOutput);
+        connect(m_devices, &QMediaDevices::audioOutputsChanged, this, [this] {
+            readOutputs();
+            switchOutput();
+        });
     }
     configChanged();
     m_saveTimer.stop();
@@ -507,8 +541,7 @@ Backend::~Backend() {
         saveSettings();
     // The audio callback captures m_audioSource, so stop it before the owned
     // generator is destroyed with the rest of this object.
-    if (m_sink)
-        m_sink->stop();
+    closeAudio();
 }
 
 std::unique_ptr<QSettings> Backend::settings() const {
@@ -571,9 +604,11 @@ void Backend::saveSettings() {
     stored->remove(QStringLiteral("sound"));
     stored->setValue(QStringLiteral("view"), m_view);
     stored->remove(QStringLiteral("visualization"));
-    stored->setValue(QStringLiteral("visualOffset"), m_defaultVisualOffset);
+    stored->setValue(QStringLiteral("syncTrim"), m_defaultVisualOffset);
+    stored->setValue(QStringLiteral("output"), QString::fromUtf8(m_chosenId));
+    stored->setValue(QStringLiteral("outputName"), m_chosenName);
     stored->endGroup();
-    stored->beginGroup(QStringLiteral("visualSync"));
+    stored->beginGroup(QStringLiteral("outputSync"));
     stored->remove(QString());
     for (auto it = m_visualOffsets.cbegin(); it != m_visualOffsets.cend(); ++it)
         stored->setValue(QString::fromLatin1(it.key().toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)),
@@ -721,7 +756,21 @@ void Backend::nudgeGapMute(int delta) {
         setGap(m_config.gapPlay, m_config.gapMute + delta);
 }
 
-void Backend::toggleMute() { setMuted(!m_muted); }
+void Backend::toggleMute() {
+    // Muted by the speaker or by the clicks, they are to be heard again.
+    if (m_speakerMuted) {
+        if (m_speaker)
+            m_speaker->setMuted(false);
+        const bool clicks = m_muted;
+        m_speakerMuted = false;
+        if (clicks)
+            setMuted(false);
+        else
+            emit mutedChanged();
+        return;
+    }
+    setMuted(!m_muted);
+}
 
 void Backend::setMuted(bool muted) {
     if (m_muted == muted)
@@ -733,16 +782,45 @@ void Backend::setMuted(bool muted) {
 }
 
 // Muting silences the clicks alone, in the generator, so the bell still rings.
+void Backend::setSpeaker(int percent, bool muted) {
+    const bool wasMuted = this->muted();
+    const bool changed = percent != m_speakerVolume;
+    m_speakerVolume = percent;
+    m_speakerMuted = muted;
+    applyVolume();
+    if (changed)
+        emit volumeChanged();
+    if (wasMuted != this->muted())
+        emit mutedChanged();
+}
+
+// Takes up the volume of the output the clicks go to, if it was picked and is
+// not the default; until it is known, and otherwise, the volume is the clicks'.
+void Backend::followSpeaker() {
+    const QByteArray target = wantedTarget();
+    const bool own = !target.isEmpty() && target != m_defaultId && m_pipewire;
+    if (own && !m_speaker) {
+        m_speaker = std::make_unique<SpeakerVolume>();
+        connect(m_speaker.get(), &SpeakerVolume::changed, this, &Backend::setSpeaker);
+        connect(m_speaker.get(), &SpeakerVolume::lost, this, [this] { setSpeaker(-1, false); });
+    }
+    if (m_speaker)
+        m_speaker->follow(own ? target : QByteArray());
+    if (!own || target != m_speakerId)
+        setSpeaker(-1, false);
+    m_speakerId = own ? target : QByteArray();
+}
+
 void Backend::applyVolume() {
-    if (m_audioSource)
+    if (m_audioSource) {
         m_audioSource->setClicksMuted(m_muted);
-    if (m_sink)
-        m_sink->setVolume(QtAudio::convertVolume(m_volume / 100.0, QtAudio::LogarithmicVolumeScale,
-                                                 QtAudio::LinearVolumeScale));
+        m_audioSource->setGain(QtAudio::convertVolume((m_speakerVolume >= 0 ? 100 : m_volume) / 100.0, QtAudio::LogarithmicVolumeScale,
+                                                      QtAudio::LinearVolumeScale));
+    }
 }
 void Backend::cycleSubdivision() { setSubdivision(m_config.subdivision % 6 + 1); }
 void Backend::nudgeSubdivision(int delta) { setSubdivision(m_config.subdivision + delta); }
-void Backend::nudgeVolume(int delta) { setVolume(m_volume + delta); }
+void Backend::nudgeVolume(int delta) { setVolume(volume() + delta); }
 void Backend::nudgeVisualOffset(int delta) { setVisualOffset(m_visualOffset + delta); }
 
 void Backend::setVisualOffset(int ms) {
@@ -761,12 +839,25 @@ void Backend::setVisualOffset(int ms) {
 }
 
 void Backend::setVolume(int percent) {
+    if (m_speakerVolume >= 0) {
+        // One turned up past 100% elsewhere may come down, but not go up.
+        percent = std::clamp(percent, 0, std::max(100, m_speakerVolume));
+        if (percent == m_speakerVolume)
+            return;
+        m_speakerVolume = percent;
+        if (m_speaker)
+            m_speaker->setVolume(percent);
+        emit volumeChanged();
+        emit volumeSet();
+        return;
+    }
     percent = std::clamp(percent, 0, 100);
     if (m_volume == percent)
         return;
     m_volume = percent;
     applyVolume();
     emit volumeChanged();
+    emit volumeSet();
     m_saveTimer.start();
 }
 
@@ -1014,7 +1105,7 @@ void Backend::onTick() {
     if (m_audioSource) {
         const qint64 now = m_clock.elapsed();
         m_rendered.append({now, m_audioSource->position()});
-        const qint64 delay = std::clamp<qint64>(m_latencyMs + m_visualOffset, 0, 600);
+        const qint64 delay = std::clamp<qint64>(heardAfterMs() + m_visualOffset, 0, 1000);
         qsizetype heard = -1;
         while (heard + 1 < m_rendered.size() && m_rendered[heard + 1].at <= now - delay)
             ++heard;
@@ -1051,8 +1142,17 @@ void Backend::setAudioFailed(bool failed) {
 // Opens the output once, while idle; and again if it failed, in case a
 // device has come since.
 void Backend::ensureAudio() {
-    if (!m_sink && !m_audioOff)
+    if (!m_sink && !m_pipewire && !m_audioOff) {
         openAudio();
+        followSpeaker();
+    }
+}
+
+static QAudioDevice deviceFor(const QByteArray &id) {
+    for (const QAudioDevice &device : QMediaDevices::audioOutputs())
+        if (device.id() == id)
+            return device;
+    return {};
 }
 
 static bool canRender(const QAudioFormat &format) {
@@ -1067,10 +1167,17 @@ static bool canRender(const QAudioFormat &format) {
     }
 }
 
-// Starts the clicks on the default output. An existing generator is kept, so
+// Starts the clicks on the output picked, or the default. An existing generator is kept, so
 // clicks that are playing carry on where they were.
 void Backend::openAudio() {
-    const QAudioDevice device = QMediaDevices::defaultAudioOutput();
+    readOutputs();
+    const Output wanted = wantedOutput();
+    if (!wanted.id.isEmpty() && openPipeWire()) {
+        useOutput(wanted.id, wanted.name);
+        setAudioFailed(false);
+        return;
+    }
+    const QAudioDevice device = deviceFor(wanted.id);
     // Use the output's native format to avoid format rejection or conversion
     // delays when PipeWire selects a different device or profile.
     const QAudioFormat format = device.isNull() ? QAudioFormat() : device.preferredFormat();
@@ -1084,12 +1191,11 @@ void Backend::openAudio() {
     useOutput(device.id(), device.description());
 
     m_sink = new QAudioSink(device, m_format, this);
-    applyVolume();
     if (!m_audioSource) {
         m_audioSource = std::make_unique<ClickAudioGenerator>(m_format);
         m_audioSource->setConfig(m_config);
-        m_audioSource->setClicksMuted(m_muted);
     }
+    applyVolume();
     // The callback emits a continuous sample stream (silence between clicks),
     // and schedules each onset against the audio device's sample clock.
     if (!m_audioSource->start(m_sink)) {
@@ -1099,8 +1205,64 @@ void Backend::openAudio() {
         return;
     }
     setAudioFailed(false);
-    // What the output holds before it is heard.
-    m_latencyMs = std::clamp<qint64>(m_format.durationForBytes(m_sink->bufferSize()) / 1000, 0, 400);
+}
+
+// Straight to PipeWire, in chunks of about 10 ms; false if it is not there.
+bool Backend::openPipeWire() {
+    constexpr int Rate = 48000, Channels = 2, Quantum = 512;
+    QAudioFormat format;
+    format.setSampleRate(Rate);
+    format.setChannelCount(Channels);
+    format.setSampleFormat(QAudioFormat::Float);
+    if (m_audioSource && format != m_format)
+        m_audioSource.reset();
+    m_format = format;
+    if (!m_audioSource) {
+        m_audioSource = std::make_unique<ClickAudioGenerator>(m_format);
+        m_audioSource->setConfig(m_config);
+    }
+    applyVolume();
+    const int serial = ++m_outputSerial;
+    const QByteArray target = wantedTarget();
+    auto output = std::make_unique<PipeWireOutput>();
+    ClickAudioGenerator *clicks = m_audioSource.get();
+    if (!output->open(Rate, Channels, Quantum, [clicks](float *samples, int frames) { clicks->renderFloat(samples, frames); },
+                      [this, serial](bool running) {
+                          // Told on PipeWire's thread.
+                          if (!running)
+                              QMetaObject::invokeMethod(this, [this, serial] { onOutputLost(serial); }, Qt::QueuedConnection);
+                      }, target.toStdString())) {
+        m_audioSource.reset();
+        return false;
+    }
+    m_pipewire = std::move(output);
+    m_target = target;
+    return true;
+}
+
+// The sound's server has gone. The clicks stop, the window says so, and the
+// sound is tried again until it is back.
+void Backend::onOutputLost(int serial) {
+    if (serial != m_outputSerial || !m_pipewire)
+        return;
+    stop();
+    closeAudio();
+    m_audioSource.reset();
+    followSpeaker();
+    setAudioFailed(true);
+    m_retry.start();
+}
+
+qint64 Backend::heardAfterMs() const {
+    const double chunk = m_audioSource ? m_audioSource->chunkMs() : 0;
+    // PipeWire says when a chunk's last sample is heard. Qt's output does
+    // not: it holds one chunk while the server plays another, and whatever
+    // the output adds is not known.
+    const int told = m_pipewire ? m_pipewire->latencyMs() : 0;
+    const double last = told > 0 ? told : 2 * chunk;
+    // A beat falls anywhere in its chunk and is seen at the next tick, so
+    // on average it is noticed half of each late.
+    return qint64(std::max(0.0, last - chunk / 2 - m_timer.interval() / 2.0));
 }
 
 // The clicks play on this output now: its own sync comes back, and its
@@ -1121,6 +1283,10 @@ void Backend::useOutput(const QByteArray &id, const QString &name) {
 }
 
 void Backend::closeAudio() {
+    if (m_pipewire) {
+        m_pipewire.reset();
+        m_deviceId.clear();
+    }
     if (!m_sink)
         return;
     // The callback uses the generator, so it stops before anything else goes.
@@ -1130,14 +1296,110 @@ void Backend::closeAudio() {
     m_deviceId.clear();
 }
 
-// Headphones plugged in, or another output chosen: the clicks move to the
-// new default. In the same format they carry on; otherwise playing starts
-// again on the new output.
-void Backend::followDefaultOutput() {
-    const QAudioDevice device = QMediaDevices::defaultAudioOutput();
-    if (m_sink && device.id() == m_deviceId)
+QString Backend::shortOutputName(const QString &name) {
+    const qsizetype open = name.lastIndexOf(QLatin1Char('['));
+    if (open <= 0 || !name.endsWith(QLatin1Char(']')))
+        return name;
+    const QString inside = name.mid(open + 1, name.size() - open - 2).trimmed();
+    return inside.isEmpty() ? name : inside;
+}
+
+QVariantList Backend::outputs() const {
+    QVariantList list;
+    const auto add = [&list](const Output &output, bool connected) {
+        list.append(QVariantMap{{QStringLiteral("id"), QString::fromUtf8(output.id)},
+                                {QStringLiteral("name"), output.name},
+                                {QStringLiteral("connected"), connected}});
+    };
+    bool found = m_chosenId.isEmpty();
+    for (const Output &output : m_outputs) {
+        add(output, true);
+        found = found || output.id == m_chosenId;
+    }
+    // One picked stays in the list while it is away.
+    if (!found)
+        add({m_chosenId, m_chosenName}, false);
+    return list;
+}
+
+void Backend::chooseOutput(const QString &id) {
+    const QByteArray chosen = id.toUtf8();
+    if (chosen == m_chosenId)
         return;
-    const bool seamless = m_sink && m_audioSource && !device.isNull() && device.preferredFormat() == m_format;
+    m_chosenId = chosen;
+    m_chosenName.clear();
+    for (const Output &output : std::as_const(m_outputs))
+        if (output.id == chosen)
+            m_chosenName = output.name;
+    m_saveTimer.start();
+    emit outputsChanged();
+    switchOutput();
+}
+
+void Backend::setOutputs(const QList<Output> &outputs, const QByteArray &defaultId) {
+    m_outputs = outputs;
+    m_defaultId = defaultId;
+    emit outputsChanged();
+    switchOutput();
+}
+
+void Backend::readOutputs() {
+    m_outputs.clear();
+    for (const QAudioDevice &device : QMediaDevices::audioOutputs())
+        m_outputs.append({device.id(), shortOutputName(device.description())});
+    // Two of the same name are told apart by the whole of it.
+    const QList<Output> named = m_outputs;
+    for (Output &output : m_outputs)
+        if (std::count_if(named.begin(), named.end(), [&](const Output &other) { return other.name == output.name; }) > 1)
+            output.name = deviceFor(output.id).description();
+    // Qt's order puts the default first, so the list would move about.
+    std::sort(m_outputs.begin(), m_outputs.end(),
+              [](const Output &a, const Output &b) { return a.name.localeAwareCompare(b.name) < 0; });
+    m_defaultId = QMediaDevices::defaultAudioOutput().id();
+    emit outputsChanged();
+}
+
+Backend::Output Backend::wantedOutput() const {
+    Output fallback;
+    for (const Output &output : m_outputs) {
+        if (!m_chosenId.isEmpty() && output.id == m_chosenId)
+            return output;
+        if (output.id == m_defaultId)
+            fallback = output;
+    }
+    return fallback;
+}
+
+QByteArray Backend::wantedTarget() const {
+    return !m_chosenId.isEmpty() && wantedOutput().id == m_chosenId ? m_chosenId : QByteArray();
+}
+
+void Backend::switchOutput() {
+    moveClicks();
+    followSpeaker();
+}
+
+// The clicks move when the output they should go to changes. They carry on
+// where they were if the new output takes the same samples; otherwise they
+// start again.
+void Backend::moveClicks() {
+    const Output wanted = wantedOutput();
+    if (m_audioOff) {
+        if (!wanted.id.isEmpty())
+            useOutput(wanted.id, wanted.name);
+        return;
+    }
+    const bool sameTarget = !m_pipewire || m_target == wantedTarget();
+    if ((m_sink || m_pipewire) && wanted.id == m_deviceId && sameTarget)
+        return;
+    // PipeWire moves a stream on the default by itself, and says the new delay.
+    if (m_pipewire && sameTarget && !wanted.id.isEmpty()) {
+        useOutput(wanted.id, wanted.name);
+        return;
+    }
+    const bool hadPipeWire = m_pipewire != nullptr;
+    const bool seamless = m_audioSource && !wanted.id.isEmpty()
+                       && (hadPipeWire || (m_sink && deviceFor(wanted.id).preferredFormat() == m_format));
     const bool wasPlaying = m_playing;
     if (!seamless)
         stop();
@@ -1145,7 +1407,10 @@ void Backend::followDefaultOutput() {
     if (!seamless)
         m_audioSource.reset();
     openAudio();
-    if (wasPlaying && !seamless)
+    // PipeWire refused, and Qt's output has clicks of its own.
+    if (seamless && hadPipeWire && !m_pipewire)
+        stop();
+    if (wasPlaying && !m_playing)
         togglePlay();
     m_rendered.clear();
 }

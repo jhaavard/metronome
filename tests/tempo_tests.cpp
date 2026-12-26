@@ -1061,6 +1061,80 @@ private slots:
         QCOMPARE(backend.visualOffset(), 0);
     }
 
+    // On an output with a volume of its own to set, the volume is that one,
+    // and the clicks' own comes back after it, and is what is saved.
+    void theVolumeIsTheSpeakersOwn() {
+        const QString file = settingsFile();
+        {
+            Backend backend(file);
+            backend.setVolume(80);
+            QSignalSpy told(&backend, &Backend::volumeSet);
+            backend.setSpeaker(10, false);
+            QCOMPARE(backend.volume(), 10);
+            QCOMPARE(told.count(), 0);
+            backend.nudgeVolume(5);
+            QCOMPARE(backend.volume(), 15);
+            QCOMPARE(told.count(), 1);
+            // Muted by the speaker, one press is heard again.
+            backend.setSpeaker(15, true);
+            QVERIFY(backend.muted());
+            backend.toggleMute();
+            QVERIFY(!backend.muted());
+            // Turned past 100% elsewhere, it only comes down.
+            backend.setSpeaker(120, false);
+            backend.nudgeVolume(5);
+            QCOMPARE(backend.volume(), 120);
+            backend.nudgeVolume(-5);
+            QCOMPARE(backend.volume(), 115);
+        }
+        Backend backend(file);
+        QCOMPARE(backend.volume(), 80);
+        backend.setSpeaker(30, false);
+        backend.setSpeaker(-1, false);
+        QCOMPARE(backend.volume(), 80);
+        QVERIFY(backend.volumeOutput().isEmpty());
+    }
+
+    void screensGoByTheirOwnName() {
+        QCOMPARE(Backend::shortOutputName("GB206 Digital Stereo (HDMI) [ASUS PA279]"), QString("ASUS PA279"));
+        QCOMPARE(Backend::shortOutputName("JBL Charge 5"), QString("JBL Charge 5"));
+        QCOMPARE(Backend::shortOutputName("Speakers []"), QString("Speakers []"));
+    }
+
+    // The clicks go to the output picked while it is connected, to the
+    // default while it is not, and the pick is saved.
+    void theOutputPickedIsKept() {
+        const Backend::Output jbl{"bluez_output.1", "JBL Charge 5"}, screen{"hdmi-stereo", "Screen"};
+        const QString file = settingsFile();
+        {
+            Backend backend(file);
+            backend.setOutputs({jbl, screen}, screen.id);
+            QCOMPARE(backend.chosenOutput(), QString());
+            QCOMPARE(backend.outputName(), screen.name);
+            backend.setOutputs({jbl, screen}, jbl.id);
+            QCOMPARE(backend.outputName(), jbl.name);
+
+            backend.chooseOutput("hdmi-stereo");
+            QCOMPARE(backend.outputName(), screen.name);
+            backend.chooseOutput("bluez_output.1");
+            backend.setOutputs({jbl, screen}, screen.id);
+            QCOMPARE(backend.outputName(), jbl.name);
+        }
+        Backend backend(file);
+        QCOMPARE(backend.chosenOutput(), QString("bluez_output.1"));
+        // Away: the default plays, and the list still has it.
+        backend.setOutputs({screen}, screen.id);
+        QCOMPARE(backend.outputName(), screen.name);
+        QCOMPARE(backend.outputs().size(), 2);
+        QCOMPARE(backend.outputs().at(1).toMap().value("name").toString(), jbl.name);
+        QCOMPARE(backend.outputs().at(1).toMap().value("connected").toBool(), false);
+        backend.setOutputs({jbl, screen}, screen.id);
+        QCOMPARE(backend.outputName(), jbl.name);
+        QCOMPARE(backend.outputs().size(), 2);
+        backend.chooseOutput("");
+        QCOMPARE(backend.outputName(), screen.name);
+    }
+
     void windowLoadsAndAnswersTheKeyboard() {
         // A temp language and theme, so the test never depends on the desktop's.
         QTemporaryDir dir;
@@ -1379,6 +1453,16 @@ private slots:
         QVERIFY(choice("syncLater"));
         QMetaObject::invokeMethod(choice("syncLater"), "picked");
         QCOMPARE(backend.visualOffset(), sync + 5);
+        // The outputs are listed as they come and go, and picked the same way.
+        backend.setOutputs({{"jbl", "JBL Charge 5"}, {"screen", "Screen"}}, "screen");
+        QTRY_VERIFY(choice("outputjbl"));
+        QMetaObject::invokeMethod(choice("outputjbl"), "picked");
+        QCOMPARE(backend.chosenOutput(), QString("jbl"));
+        QVERIFY(choice("outputjbl")->property("chosen").toBool());
+        backend.setOutputs({{"screen", "Screen"}}, "screen");
+        QTRY_COMPARE(choice("outputjbl")->property("text").toString(), QString("JBL Charge 5 (not connected)"));
+        QMetaObject::invokeMethod(choice("outputDefault"), "picked");
+        QCOMPARE(backend.chosenOutput(), QString());
         // Tab goes through the choices, and Space picks the one reached.
         QTest::keyClick(window, Qt::Key_Tab);
         QVERIFY(choice("viewBounce")->hasActiveFocus());

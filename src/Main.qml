@@ -150,7 +150,7 @@ ApplicationWindow {
             win.notify(qsTr("At the end: %1").arg([qsTr("hold"), qsTr("loop"), qsTr("stop")][backend.rampEnd]))
         }
         function onSubdivisionChanged() { win.notify(win.subdivisionNames[backend.subdivision - 1]) }
-        function onVolumeChanged() { win.notify(qsTr("Volume %1%").arg(backend.volume)) }
+        function onVolumeSet() { win.notify(qsTr("Volume %1%").arg(backend.volume)) }
         function onMutedChanged() { win.notify(backend.muted ? qsTr("Clicks muted") : qsTr("Clicks on")) }
         function onGapChanged() {
             win.notify(backend.gapMute > 0 ? qsTr("Gap: %1 bars on, %2 off").arg(backend.gapPlay).arg(backend.gapMute)
@@ -774,7 +774,9 @@ ApplicationWindow {
                         anchors.left: parent.horizontalCenter
                         anchors.leftMargin: parent.gap - 3 * win.textZoom
                         anchors.verticalCenter: parent.verticalCenter
-                        label: backend.muted ? qsTr("Clicks muted") : qsTr("Volume %1%").arg(backend.volume)
+                        label: backend.muted ? qsTr("Clicks muted")
+                               : backend.volumeOutput ? qsTr("%1 volume %2%").arg(backend.volumeOutput).arg(backend.volume)
+                               : qsTr("Volume %1%").arg(backend.volume)
                         key: "M"
                         Accessible.role: Accessible.Button
                         Accessible.name: label

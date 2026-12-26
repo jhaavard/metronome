@@ -24,6 +24,12 @@ target_include_directories(tempo_core PUBLIC src)
 target_link_libraries(tempo_core PUBLIC
   Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::DBus Qt6::Multimedia)
 target_compile_options(tempo_core PUBLIC -Wall -Wextra)
+# Sound straight to PipeWire, which says when it is heard; without it, Qt's output.
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
+# And libpulse, which Qt Multimedia uses too, for a speaker's own volume.
+pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
+target_link_libraries(tempo_core PUBLIC PkgConfig::PIPEWIRE PkgConfig::PULSE)
 # Automoc reruns only when a file it already knew changes, so a new header
 # with Q_OBJECT, older than its last run, would never get its moc and fail
 # to link. When the sources come or go, its timestamp is dropped so it runs.
@@ -70,6 +76,12 @@ target_link_libraries(tempo_tests PRIVATE tempo_core tempo_coreplugin Qt6::Test)
 qt_add_shaders(tempo_tests "tempo_tests_shaders" PREFIX "/" BASE src FILES ${tempo_shaders})
 add_test(NAME tempo_tests COMMAND tempo_tests)
 set_tests_properties(tempo_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+
+# The sound's output, against a silent PipeWire server of the test's own.
+add_executable(audio_tests tests/audio_tests.cpp)
+target_link_libraries(audio_tests PRIVATE tempo_core Qt6::Test)
+add_test(NAME audio_tests COMMAND audio_tests)
+set_tests_properties(audio_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 
 # `cmake --install build --prefix ~/.local` puts the app in the launcher
 # before it is packaged; a package installs the same files under /usr.

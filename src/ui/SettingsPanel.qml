@@ -1,5 +1,5 @@
 // Settings: what is otherwise set only by keys. The beat view, picked from
-// all of them; the visual sync for the audio output playing now, kept for
+// all of them; the audio output; the visual sync for the audio output playing now, kept for
 // each output; and the glass.
 
 import QtQuick
@@ -78,6 +78,69 @@ Panel {
         }
 
         SectionTitle {
+            text: qsTr("Audio output")
+            Layout.topMargin: 18
+            Layout.bottomMargin: 6
+        }
+        // Scrolls if there are more than fit.
+        Flickable {
+            id: outputList
+            objectName: "outputList"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: Math.min(contentHeight, 50 * Style.textZoom)
+            Layout.preferredHeight: contentHeight
+            Layout.maximumHeight: contentHeight
+            contentHeight: outputColumn.implicitHeight
+            // Room for the ring round a word at the edge.
+            clip: contentHeight > height
+            boundsBehavior: Flickable.StopAtBounds
+            readonly property bool scrolls: contentHeight > height + 1
+            ScrollBar.vertical: ScrollBar {
+                id: outputBar
+                policy: outputList.scrolls ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                padding: 0
+                contentItem: Rectangle {
+                    implicitWidth: 3
+                    radius: Math.min(1.5, theme.radius)
+                    color: theme.foreground
+                    opacity: outputBar.pressed || outputBar.hovered ? Style.inkMid : Style.inkLow
+                }
+                background: Item {}
+            }
+            // Brings the one Tab has reached into sight.
+            function show(item: Item) {
+                contentY = Math.max(0, Math.min(contentHeight - height,
+                    Math.max(item.y + item.height + 6 - height, Math.min(contentY, item.y - 6))))
+            }
+            ColumnLayout {
+                id: outputColumn
+                width: outputList.width - (outputList.scrolls ? 12 : 0)
+                spacing: 4 * Style.textZoom
+                Choice {
+                    objectName: "outputDefault"
+                    Layout.fillWidth: true
+                    text: qsTr("System default")
+                    chosen: backend.chosenOutput === ""
+                    onPicked: backend.chooseOutput("")
+                    onActiveFocusChanged: if (activeFocus) outputList.show(this)
+                }
+                Repeater {
+                    model: backend.outputs
+                    Choice {
+                        required property var modelData
+                        objectName: "output" + modelData.id
+                        Layout.fillWidth: true
+                        text: modelData.connected ? modelData.name : qsTr("%1 (not connected)").arg(modelData.name)
+                        chosen: backend.chosenOutput === modelData.id
+                        onPicked: backend.chooseOutput(modelData.id)
+                        onActiveFocusChanged: if (activeFocus) outputList.show(this)
+                    }
+                }
+            }
+        }
+
+        SectionTitle {
             text: qsTr("Visual sync")
             Layout.topMargin: 18
             Layout.bottomMargin: 6
@@ -117,7 +180,7 @@ Panel {
         }
         Note {
             Layout.topMargin: 4
-            text: qsTr("Move the beats on screen until they land with the clicks. Each output keeps its own: a Bluetooth speaker lags more than a screen's.")
+            text: qsTr("The beats follow each output's own delay. If they still look off from the clicks, move them here; each output keeps its own.")
         }
 
         SectionTitle {
@@ -144,6 +207,7 @@ Panel {
         Item { Layout.fillHeight: true }
 
         Note {
+            Layout.topMargin: 8
             text: qsTr("Tab moves through the settings, Space or Enter picks. S opens settings, P presets and H help.")
         }
     }

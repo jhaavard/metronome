@@ -13,6 +13,8 @@
 #include <memory>
 
 class ClickAudioGenerator;
+class PipeWireOutput;
+class SpeakerVolume;
 class QMediaDevices;
 class QSettings;
 
@@ -134,7 +136,11 @@ class Backend : public QObject {
     Q_PROPERTY(int gapMute READ gapMute NOTIFY gapChanged)
     Q_PROPERTY(bool silentBar READ silentBar NOTIFY silentBarChanged)
     Q_PROPERTY(bool muted READ muted NOTIFY mutedChanged)
+    // The clicks' own volume; or, on an output picked that is not the
+    // system's default, whose volume the volume keys do not reach, that
+    // output's, and volumeOutput is its name.
     Q_PROPERTY(int volume READ volume NOTIFY volumeChanged)
+    Q_PROPERTY(QString volumeOutput READ volumeOutput NOTIFY volumeChanged)
     Q_PROPERTY(double rampFraction READ rampFraction NOTIFY rampProgressChanged)
     Q_PROPERTY(int rampRemaining READ rampRemaining NOTIFY rampProgressChanged)
     Q_PROPERTY(int pulse READ pulse NOTIFY pulseChanged)
@@ -146,6 +152,10 @@ class Backend : public QObject {
     Q_PROPERTY(int visualOffset READ visualOffset NOTIFY visualOffsetChanged)
     // The output the clicks play on, by name; changed when it switches.
     Q_PROPERTY(QString outputName READ outputName NOTIFY outputChanged)
+    // The outputs to pick from, each {id, name, connected}, and the one
+    // picked: empty for the system's default.
+    Q_PROPERTY(QVariantList outputs READ outputs NOTIFY outputsChanged)
+    Q_PROPERTY(QString chosenOutput READ chosenOutput NOTIFY outputsChanged)
     Q_PROPERTY(int rampEnd READ rampEnd NOTIFY rampEndChanged)
     Q_PROPERTY(int presetSlots READ presetSlots CONSTANT)
     Q_PROPERTY(int presetRevision READ presetRevision NOTIFY presetsChanged)
@@ -187,8 +197,11 @@ public:
     int gapPlay() const { return m_config.gapPlay; }
     int gapMute() const { return m_config.gapMute; }
     bool silentBar() const { return m_silentBar; }
-    bool muted() const { return m_muted; }
-    int volume() const { return m_volume; }
+    bool muted() const { return m_muted || m_speakerMuted; }
+    int volume() const { return m_speakerVolume >= 0 ? m_speakerVolume : m_volume; }
+    QString volumeOutput() const { return m_speakerVolume >= 0 ? m_outputName : QString(); }
+    // The volume of the output whose volume is set here, or -1 for none.
+    void setSpeaker(int percent, bool muted);
     double rampFraction() const { return m_progress.fraction; }
     int rampRemaining() const { return m_progress.remaining; }
     int pulse() const { return m_pulse; }
@@ -203,6 +216,20 @@ public:
     // Milliseconds the beats on screen are moved against the clicks: positive later.
     int visualOffset() const { return m_visualOffset; }
     QString outputName() const { return m_outputName; }
+    struct Output {
+        QByteArray id;
+        QString name;
+    };
+    QVariantList outputs() const;
+    // A screen's output by the screen's own name, which comes last, in
+    // brackets, after the graphics card's.
+    static QString shortOutputName(const QString &name);
+    QString chosenOutput() const { return QString::fromUtf8(m_chosenId); }
+    // Sends the clicks to this output, now and whenever it is connected;
+    // empty for the system's default, as it changes.
+    Q_INVOKABLE void chooseOutput(const QString &id);
+    // The outputs there are now, and the default among them.
+    void setOutputs(const QList<Output> &outputs, const QByteArray &defaultId);
     int presetSlots() const { return static_cast<int>(m_presets.size()); }
     int presetRevision() const { return m_presetRevision; }
     int configRevision() const { return m_configRevision; }
@@ -297,6 +324,8 @@ signals:
     void subdivisionChanged();
     void accentsChanged();
     void volumeChanged();
+    // It was changed here, not by another program or another output.
+    void volumeSet();
     void rampProgressChanged();
     void pulseChanged();
     void glassChanged();
@@ -315,6 +344,7 @@ signals:
     void visualOffsetChanged();
     // The clicks moved to another output (not when the first one opens).
     void outputChanged();
+    void outputsChanged();
     void practiceMinutesChanged();
     void practiceRemainingChanged();
     // The practice timer ran out: the clicks stopped and the bell rang.
@@ -332,9 +362,21 @@ private:
     void ensureAudio();
     void openAudio();
     void closeAudio();
-    void followDefaultOutput();
+    void readOutputs();
+    void switchOutput();
+    void moveClicks();
+    // Where the clicks should go: the one picked if it is connected, or
+    // the default. The id is empty if there is none.
+    Output wantedOutput() const;
+    // What to ask PipeWire for: nothing for the default, which it follows.
+    QByteArray wantedTarget() const;
     void setAudioFailed(bool failed);
     void applyVolume();
+    void followSpeaker();
+    bool openPipeWire();
+    void onOutputLost(int serial);
+    // How long after it is rendered the sound now is heard.
+    qint64 heardAfterMs() const;
     void storePreset(int slot);
 
     QString m_settingsFile;
@@ -357,6 +399,10 @@ private:
     std::array<QVariantMap, 9> m_presets;
 
     int m_volume = 85;
+    std::unique_ptr<SpeakerVolume> m_speaker;
+    QByteArray m_speakerId;
+    int m_speakerVolume = -1;
+    bool m_speakerMuted = false;
     int m_practiceMinutes = 0;
     qint64 m_practiceLeftMs = 0;
     // Time played since the practice was last counted.
@@ -366,22 +412,27 @@ private:
     QElapsedTimer m_tapClock;
 
     // What the clicks have reached, as rendered: shown once the output has
-    // played it, m_latencyMs later, so the beats on screen land with the sound.
+    // played it, heardAfterMs() later, so the beats on screen land with the sound.
     struct Rendered {
         qint64 at;
         ClockPosition position;
     };
     QList<Rendered> m_rendered;
-    qint64 m_latencyMs = 0;
     int m_visualOffset = 0;
-    // Each output delays its sound by its own amount, which nothing tells
-    // the app (a Bluetooth speaker far more than a screen's), so the sync
-    // set for each is kept by the output's id and comes back with it. An
-    // output never set takes the last setting from before outputs were
-    // told apart.
+    // Each output delays its sound by its own amount, which PipeWire tells
+    // (a Bluetooth speaker's is far more than a screen's). What the ear
+    // still finds off is set by hand, kept by the output's id and back with
+    // it. With no output to tell by, there is one setting.
     QHash<QByteArray, int> m_visualOffsets;
     int m_defaultVisualOffset = 0;
     QString m_outputName;
+    QList<Output> m_outputs;
+    QByteArray m_defaultId;
+    // The output picked, and its name for when it is not connected.
+    QByteArray m_chosenId;
+    QString m_chosenName;
+    // What the PipeWire stream now open was asked to go to.
+    QByteArray m_target;
 
     QTimer m_timer;
     QTimer m_saveTimer;
@@ -394,7 +445,13 @@ private:
     // The clicks go to the default output, and move when it changes.
     QAudioFormat m_format;
     QByteArray m_deviceId;
+    // The output: PipeWire's, or Qt's where that is not to be had.
+    std::unique_ptr<PipeWireOutput> m_pipewire;
     QAudioSink *m_sink = nullptr;
+    // Counts the outputs opened, so word from one already gone is ignored;
+    // and tries again after one was lost.
+    int m_outputSerial = 0;
+    QTimer m_retry;
     QMediaDevices *m_devices = nullptr;
     std::unique_ptr<ClickAudioGenerator> m_audioSource;
     bool m_audioOff = false;

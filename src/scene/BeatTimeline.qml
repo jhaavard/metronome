@@ -26,8 +26,8 @@ Item {
     // Steady: for a view that only rolls (the count's tape), it runs at
     // the tempo's own pace and is drawn back toward the clicks a little
     // at a time, a tenth of the way each beat, rather than re-aimed at
-    // each one: the clicks reach it 5 to 40 ms late, as the output plays
-    // in chunks of about 20 ms, which re-aiming showed as a small change
+    // each one: the clicks reach it up to 10 ms either way, as the output
+    // plays in chunks, which re-aiming showed as a small change
     // of speed on every beat. It may run up to half a beat past a click
     // that is late. Views that land on the beat
     // stay exact instead.

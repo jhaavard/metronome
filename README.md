@@ -10,7 +10,7 @@ It follows the Omarchy theme: the accent marks what is live or chosen, and a sec
 
 ## The window
 
-The big number is the tempo now. Either side of Play are the settings that shape the clicks: clicks per beat on the left, with the gap bars under it when they are on, and the volume on the right, a speaker whose waves fill in as it gets louder (click it to mute; the number shows as you change it). Click or scroll any of them to change it. To change the beats per bar, scroll the row of beats or press ← →. A new number of beats per bar starts a new bar on the next click, from beat 1. In a gap bar there are no clicks and the beats on screen dim, so you keep the pulse yourself.
+The big number is the tempo now. Either side of Play are the settings that shape the clicks: clicks per beat on the left, with the gap bars under it when they are on, and the volume on the right, a speaker whose waves fill in as it gets louder (click it to mute; the number shows as you change it). If you pick an audio output that isn't the system's default, it sets that output's own volume, which the keyboard's volume keys don't reach. Click or scroll any of them to change it. To change the beats per bar, scroll the row of beats or press ← →. A new number of beats per bar starts a new bar on the next click, from beat 1. In a gap bar there are no clicks and the beats on screen dim, so you keep the pulse yourself.
 
 In Gradual and Stepwise, a strip shows the ramp: the start tempo, a dot for where the tempo is now, and the end tempo. Scroll the numbers to change them. Under the line, columns say how the ramp runs: the size of a step and how often one comes (or, in Gradual, how long the ramp is), whether it holds, loops or stops at its end, and how much is left. Scroll over any of them to change it, a number and its unit (bars or minutes) each on its own; the unit and the ending also change at a click. At the foot are Play and the three modes.
 
@@ -48,16 +48,16 @@ P opens nine preset slots. Saving to one (its disk icon, or Ctrl+1–9) asks for
 | P | Show or hide presets (1–9 loads a slot, Ctrl+1–9 saves to it, while they are open) |
 | G | Toggle glass background |
 | F | Toggle full screen |
-| Ctrl+← → | Move the beats on screen 5 ms earlier or later, if they look off from the clicks; kept for each audio output, as a Bluetooth speaker lags far more than a screen's |
-| S | Show or hide settings: pick the beat view, set the visual sync for the audio output playing, turn the glass on or off |
+| Ctrl+← → | Move the beats on screen 5 ms earlier or later, if they look off from the clicks; kept for each audio output |
+| S | Show or hide settings: pick the beat view and the audio output, set the visual sync for the audio output playing, turn the glass on or off |
 | H | Show or hide the shortcuts |
 | Q | Quit |
 
-Your settings, the practice timer's length among them, are kept between runs, and presets also keep the accents, clicks per beat and ramp end. The beats on screen wait for the audio output's buffer, so they land with the click you hear; if they still look early or late on your system, Ctrl+← → moves them. The clicks follow the default output, so plugging in headphones or choosing another output moves them there. Without a working audio output, the beats still show and the window says *No audio output*.
+Your settings, the practice timer's length among them, are kept between runs, and presets also keep the accents, clicks per beat and ramp end. The beats on screen wait for as long as PipeWire says the output delays its sound, a Bluetooth speaker far longer than a screen's, so they land with the click you hear; if they still look early or late on your system, Ctrl+← → moves them. The clicks follow the system's default output, or go to the one picked in the settings whenever it is connected. With the default, plugging in headphones or choosing another output moves them there. Without a working audio output, the beats still show and the window says *No audio output*.
 
 ## Build
 
-It needs CMake and Qt 6 with Qt Declarative, Qt Multimedia and Qt Shader Tools (on Arch, `qt6-base qt6-declarative qt6-multimedia qt6-shadertools`); the shaders are compiled as it builds.
+It needs CMake and Qt 6 with Qt Declarative, Qt Multimedia and Qt Shader Tools, and PipeWire's library (on Arch, `qt6-base qt6-declarative qt6-multimedia qt6-shadertools libpipewire`); the shaders are compiled as it builds.
 
 ```bash
 bin/build
