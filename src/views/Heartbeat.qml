@@ -5,14 +5,15 @@
 // Behind the cursor the line fades like a screen's afterglow; ahead of
 // it is the last bar, dimmer, so the next spike is in sight before the
 // cursor reaches it. A dot rides the line and leaps on each click.
-// Started, or chosen while playing, the screen is flat: the heartbeats
-// are drawn from the first click on, as the cursor first sweeps over
-// them, and the dot shows from that click.
+// Started, the heartbeats still on the screen stay until the cursor
+// sweeps over them again, and the rest of the screen is flat: the
+// heartbeats are drawn there from the first click on, as the cursor first
+// sweeps over it, and the dot shows from that click. Chosen while playing,
+// the screen starts flat.
 // Stopped, it flatlines: the cursor sweeps on once more, drawing a flat
 // line over the last beats, then the screen settles, flat and dim.
 //
-// The cursor follows the same steered timeline as the Polygon and the
-// Drops.
+// The cursor follows the same steered timeline as the Drops.
 
 import QtQuick
 import Tempo
@@ -65,6 +66,20 @@ Item {
     property real drawnFrom: 0
     property real drawnBase: 0
     property real drawn: scene.playing ? 0 : 1
+    // Where the screen still showed heartbeats at Start, column by column
+    // across it: kept until the cursor draws over them.
+    property var kept: []
+    onKeptChanged: keptArt.requestPaint()
+    function isKept(at) {
+        return kept.length > 0 && kept[Math.min(kept.length - 1, Math.floor(mod(at, 1) * kept.length))]
+    }
+    // Whether a share of the way across shows heartbeats, rather than the
+    // flat line, while playing or as stopped.
+    function showsBeats(at, stopped) {
+        if (stopped && (swept >= 1 || mod(at - stopCursor, 1) < swept))
+            return false
+        return isKept(at) || drawn >= 1 || mod(at - drawnFrom, 1) < drawn
+    }
     // The cursor, a share of the way across.
     function cursorNow() {
         return scene.playing ? (along + lead) / beats : mod(stopCursor + swept, 1)
@@ -153,6 +168,12 @@ Item {
         target: scene
         function onPlayingChanged() {
             if (scene.playing) {
+                // What is still on the screen stays, until drawn over.
+                const columns = Math.max(64, Math.ceil(monitor.span))
+                const kept = []
+                for (let i = 0; i < columns; ++i)
+                    kept.push(monitor.showsBeats((i + 0.5) / columns, true))
+                monitor.kept = kept
                 monitor.drawn = 0
                 monitor.begun = false
             }
@@ -207,6 +228,7 @@ Item {
         function requestPaint() {
             lineArt.requestPaint()
             flatArt.requestPaint()
+            keptArt.requestPaint()
         }
         // A line through points: a soft wide glow, then the line itself.
         function stroke(context, points, from, to, colour) {
@@ -260,10 +282,35 @@ Item {
                               0, 1, scene.foreground)
             }
         }
+        // The kept heartbeats as a strip, a column a pixel, lit where kept.
+        Canvas {
+            id: keptArt
+            width: Math.max(1, monitor.kept.length)
+            height: 1
+            visible: false
+            onPaint: {
+                const context = getContext("2d")
+                context.clearRect(0, 0, width, height)
+                context.fillStyle = "white"
+                const kept = monitor.kept
+                for (let i = 0; i < kept.length; ) {
+                    if (!kept[i]) {
+                        ++i
+                        continue
+                    }
+                    let j = i
+                    while (j < kept.length && kept[j])
+                        ++j
+                    context.fillRect(i, 0, j - i, 1)
+                    i = j
+                }
+            }
+        }
         ShaderEffect {
             anchors.fill: parent
             property var line: ShaderEffectSource { sourceItem: lineArt; hideSource: true }
             property var flatLine: ShaderEffectSource { sourceItem: flatArt; hideSource: true }
+            property var kept: ShaderEffectSource { sourceItem: keptArt; hideSource: true; smooth: false }
             property real start: monitor.start / Math.max(1, width)
             property real span: monitor.span / Math.max(1, width)
             property real cursor: monitor.cursorNow()
