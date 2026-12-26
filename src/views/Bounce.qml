@@ -12,8 +12,6 @@ Item {
     id: bounce
     // Its name, as V shows it.
     readonly property string title: qsTr("Bounce")
-    // The tape wants room to run: the window widens while it is shown.
-    readonly property bool wide: true
     // Everything this view knows of the app (Scene.qml).
     required property Scene scene
     CountTape {

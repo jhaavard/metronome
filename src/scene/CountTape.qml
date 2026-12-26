@@ -1,4 +1,4 @@
-// The count's tape, for the Count and Jumble views: the bar's numbers on
+// The count's tape, for the Bounce and Popcorn views: the bar's numbers on
 // a tape that runs from right to left through the middle of the band. Each
 // beat's number reaches the middle just as its click sounds, growing a
 // little and brighter as it comes up to it, so the next few beats are
@@ -10,28 +10,18 @@
 // text colour, and a silent beat's is only an outline; each that sounds
 // flashes white as it passes. At rest, the tape waits with 1 in the middle.
 //
-// Messy, the numbers and dots come in jumbled, each tilted, sized and
-// nudged off the line its own way; they straighten up in the last beats
-// before the middle, each in its own manner (some smoothly, some too soon,
-// some shaking, some sleepily at the last moment, some fussing back and
-// forth), pass it in order, and once played float off to the left, each
-// on a smooth curve of its own, fading away.
-//
-// The tape follows the same steered timeline as the Polygon, so each
-// number reaches the middle on its click however the tempo changes.
+// The tape follows the same steered timeline as the other moving views,
+// so each number reaches the middle on its click however the tempo changes.
 
 import QtQuick
 import QtQuick.Shapes
 
 Item {
     id: counter
-    // The view's scene; and whether the numbers come in jumbled, line up
-    // for the bar ahead, and fall away into the distance once played.
+    // The view's scene; and the game the pieces play, each its own view:
+    // "bounce" (a ball bouncing from piece to piece, landing on each as its
+    // click sounds) or "popcorn" (each popping up out of a pan on its click).
     required property Scene scene
-    property bool messy: false
-    // Or a game the pieces play, each its own view: "bounce" (a ball
-    // bouncing from piece to piece, landing on each as its click sounds)
-    // or "popcorn" (each popping up out of a pan on its click).
     property string act: ""
     readonly property real zoom: scene.zoom
     readonly property int beats: Math.max(1, scene.beatsPerBar)
@@ -50,7 +40,11 @@ Item {
     // everything else (two thirds as much at the largest), so a longer
     // stretch of the tape fits across.
     readonly property real shrink: 1 / (1 + 0.25 * (zoom - 1))
-    readonly property real slot: Math.max(10 * zoom, Math.min(band * 0.85, 90 * zoom) * shrink)
+    // And in a narrow window they are drawn smaller, so that about nine
+    // numbers fit across, the small window showing much of the tape ahead,
+    // only smaller; the same size however many clicks a beat has, with
+    // fewer beats across when their dots come between.
+    readonly property real slot: Math.max(10 * zoom, Math.min(Math.min(band * 0.85, 90 * zoom) * shrink, width / (9 * 1.15)))
     readonly property real spacing: slot * 1.15 + (clicks - 1) * slot * 0.5
 
     // The timeline, in beats (BeatTimeline.qml).
@@ -78,23 +72,11 @@ Item {
     }
     // A number from 0 to 1 that looks random, the same each time for the
     // same beat on the tape (counted since Start) and purpose, so a number
-    // keeps its quirks from when it shows until it has gone.
+    // keeps its way of popping from when it shows until it has gone.
     function chance(id, purpose) {
         const v = Math.sin(id * 12.9898 + purpose * 78.233) * 43758.5453
         return v - Math.floor(v)
     }
-    // How far a piece has come in, d beats ahead of the middle: from 0
-    // jumbled, out beyond, to 1 straight and ready for the last four or
-    // five pieces (numbers and dots alike) before the middle. Each
-    // straightens up over the two beats before that in its own way
-    // (TapePiece.qml).
-    readonly property real ready: 4.5 / clicks
-    function approach(d) {
-        return Math.max(0, Math.min(1, (ready + 2 - d) / 2))
-    }
-    // Once played, how far a piece has floated off, in beats since it
-    // passed the middle.
-    function floated(d) { return messy && d < 0 ? -d : 0 }
     // How strongly things fall, for the popcorn, in pixels a second each
     // second.
     readonly property real gravity: 2000 * zoom

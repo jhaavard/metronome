@@ -16,7 +16,7 @@
 // C++ (waterline.cpp): each landing sends out rings of ripples that
 // weaken as they spread and run through each other's, as on real water.
 //
-// The drops follow the same steered timeline as the Polygon.
+// The drops follow the same steered timeline as the other moving views.
 
 import QtQuick
 import Tempo

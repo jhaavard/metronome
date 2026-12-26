@@ -15,7 +15,6 @@
 #include "backend.h"
 #include "theme.h"
 #include "translator.h"
-#include "windowfit.h"
 #include "views.h"
 
 Q_IMPORT_QML_PLUGIN(TempoPlugin)
@@ -45,14 +44,12 @@ int main(int argc, char *argv[]) {
 
     Theme theme;
     Backend backend;
-    WindowFit windowFit;
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);
     engine.rootContext()->setContextProperty("backend", &backend);
-    engine.rootContext()->setContextProperty("windowFit", &windowFit);
     engine.loadFromModule("Tempo", "Main");
     if (engine.rootObjects().isEmpty())
         return 1;
