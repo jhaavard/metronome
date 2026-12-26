@@ -6,8 +6,8 @@ import Tempo
 
 ApplicationWindow {
     id: win
-    width: 350
-    height: 440
+    width: 380
+    height: 500
     minimumWidth: 330
     minimumHeight: 425
     visible: true
@@ -96,28 +96,6 @@ ApplicationWindow {
     }
 
     readonly property var modeNames: [qsTr("Constant"), qsTr("Gradual"), qsTr("Stepwise")]
-    readonly property string rampIntervalLabel: {
-        let interval = ""
-        if (win.rampShown === 1) {
-            interval = backend.rampByTime ? qsTr("over %1").arg(backend.rampTimeLabel)
-                                          : qsTr("over %Ln bars", "", backend.rampBars)
-        } else if (win.rampShown === 2) {
-            const step = (backend.endBpm >= backend.startBpm ? "+" : "−") + backend.stepBpm
-            interval = backend.rampByTime ? qsTr("%1 BPM every %2").arg(step).arg(backend.stepTimeLabel)
-                                          : qsTr("%1 BPM every %Ln bars", "", backend.barsPerStep).arg(step)
-        }
-        if (backend.rampEnd === 1)
-            return interval + " · " + qsTr("loops")
-        if (backend.rampEnd === 2)
-            return interval + " · " + qsTr("then stops")
-        return interval
-    }
-    readonly property string rampRemainingLabel: {
-        if (win.rampShown === 0)
-            return ""
-        return qsTr("%1 left").arg(backend.rampByTime ? timeLabel(backend.rampRemaining)
-                                                      : qsTr("%Ln bars", "", backend.rampRemaining))
-    }
     // Where the tempo is between the start and the end, 0 to 1.
     readonly property real rampTempoFraction: {
         if (win.rampShown === 0)
@@ -172,6 +150,7 @@ ApplicationWindow {
             win.notify(qsTr("At the end: %1").arg([qsTr("hold"), qsTr("loop"), qsTr("stop")][backend.rampEnd]))
         }
         function onSubdivisionChanged() { win.notify(win.subdivisionNames[backend.subdivision - 1]) }
+        function onVolumeChanged() { win.notify(qsTr("Volume %1%").arg(backend.volume)) }
         function onMutedChanged() { win.notify(backend.muted ? qsTr("Clicks muted") : qsTr("Clicks on")) }
         function onGapChanged() {
             win.notify(backend.gapMute > 0 ? qsTr("Gap: %1 bars on, %2 off").arg(backend.gapPlay).arg(backend.gapMute)
@@ -534,7 +513,7 @@ ApplicationWindow {
                     height: parent.height
                     acceptedButtons: Qt.LeftButton
                     hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
+                    pointer: Qt.PointingHandCursor
                     onClicked: backend.tap()
                     onStepped: (steps, big) => backend.nudgeStartBpm(steps * (big ? 5 : 1))
                 }
@@ -576,7 +555,7 @@ ApplicationWindow {
             }
 
             // A little room, so the row of beats and the ramp read apart.
-            Item { Layout.preferredHeight: 4 * win.zoom }
+            Item { Layout.preferredHeight: (4 + 8 * Style.air) * win.zoom }
 
             // The ramp: start, where the tempo is now, and end, with how
             // long it runs and how much is left.
@@ -584,12 +563,14 @@ ApplicationWindow {
                 id: rampStrip
                 objectName: "rampStrip"
                 Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: 250 * win.textZoom
+                Layout.preferredWidth: Math.min(304 * win.textZoom, win.width - 56)
                 Layout.fillWidth: false
-                spacing: 2
+                spacing: (7 + 3 * Style.air) * win.textZoom
                 // Faded in and out as a mode with a ramp is chosen or left;
                 // its room is kept either way, so nothing moves.
                 opacity: backend.rampMode === 0 ? 0 : 1
+                // Unseen, it is not scrolled or clicked by accident.
+                enabled: backend.rampMode !== 0
                 Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.InOutQuad } }
 
                 RowLayout {
@@ -598,6 +579,7 @@ ApplicationWindow {
 
                     SettingItem {
                         objectName: "rampStart"
+                        clickable: false
                         text: backend.startBpm
                         onStepped: (steps, big) => backend.nudgeStartBpm(steps * (big ? 5 : 1))
                     }
@@ -623,8 +605,8 @@ ApplicationWindow {
                             radius: 1
                             gradient: Gradient {
                                 orientation: Gradient.Horizontal
-                                GradientStop { position: 0; color: win.tint(0.25) }
-                                GradientStop { position: 1; color: win.tint(win.inkMid) }
+                                GradientStop { position: 0; color: Qt.alpha(theme.accent, 0.35) }
+                                GradientStop { position: 1; color: theme.accent }
                             }
                         }
                         // Stepwise, a tick where each step lands between the
@@ -644,7 +626,7 @@ ApplicationWindow {
                                 x: Math.round(rampPosition.width / 2 + rampSteps.room * fraction - width / 2)
                                 width: 1
                                 height: 6 * win.textZoom
-                                color: fraction <= win.rampTempoFraction + 1e-6 ? win.tint(win.inkMid) : win.tint(Style.inkDot)
+                                color: fraction <= win.rampTempoFraction + 1e-6 ? theme.accent : win.tint(Style.inkDot)
                             }
                         }
                         // Kept within the track, so it never meets the numbers.
@@ -656,7 +638,7 @@ ApplicationWindow {
                             height: width
                             radius: width / 2
                             x: (parent.width - width) * win.rampTempoFraction
-                            color: theme.foreground
+                            color: theme.accent
                             // Stepwise, it glides onto each step; Gradual
                             // moves it smoothly already.
                             Behavior on x {
@@ -668,34 +650,19 @@ ApplicationWindow {
 
                     SettingItem {
                         objectName: "rampEnd"
+                        clickable: false
                         text: backend.endBpm
                         onStepped: (steps, big) => backend.nudgeEndBpm(steps * (big ? 5 : 1))
                     }
                 }
 
-                RowLayout {
+                RampSettings {
+                    objectName: "rampSettings"
                     Layout.fillWidth: true
-
-                    // Scroll for the ramp's length; click to switch bars and time.
-                    SettingItem {
-                        objectName: "rampInterval"
-                        Layout.fillWidth: true
-                        text: win.rampIntervalLabel
-                        elide: Text.ElideRight
-                        font.pixelSize: win.textS
-                        onActivated: backend.toggleRampByTime()
-                        onStepped: (steps, big) => win.nudgeRampLength(steps, big)
-                    }
-
-                    // Only while playing: stopped, it would repeat the length.
-                    Label {
-                        objectName: "rampRemaining"
-                        text: win.rampRemainingLabel
-                        color: theme.foreground
-                        opacity: backend.playing ? win.inkMid : 0
-                        Behavior on opacity { NumberAnimation { duration: 200 } }
-                        font.pixelSize: win.textS
-                    }
+                    stepwise: win.rampShown === 2
+                    remaining: backend.rampByTime ? win.timeLabel(backend.rampRemaining) : backend.rampRemaining
+                    remainingUnit: backend.rampByTime ? qsTr("min") : backend.rampRemaining === 1 ? qsTr("bar") : qsTr("bars")
+                    onLengthStepped: (steps, big) => win.nudgeRampLength(steps, big)
                 }
             }
 
@@ -705,7 +672,7 @@ ApplicationWindow {
                 objectName: "modeSwitch"
                 readonly property string current: win.modeNames[backend.rampMode]
                 Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: 6
+                Layout.topMargin: (10 + 8 * Style.air) * win.textZoom
                 spacing: 16 * win.textZoom
                 opacity: win.chromeOpacity
 
@@ -715,8 +682,8 @@ ApplicationWindow {
                         required property int index
                         readonly property bool selected: backend.rampMode === index
                         text: win.modeNames[index]
-                        color: theme.foreground
-                        opacity: selected ? win.inkHigh : modeArea.containsMouse ? win.inkMid : win.inkLow
+                        color: selected ? theme.accentText : theme.foreground
+                        opacity: selected ? 1 : modeArea.containsMouse ? win.inkMid : win.inkLow
                         font.pixelSize: win.textM
                         font.weight: selected ? Font.DemiBold : Font.Normal
                         Accessible.role: Accessible.RadioButton
@@ -734,7 +701,7 @@ ApplicationWindow {
                 }
             }
 
-            Item { Layout.preferredHeight: 4 }
+            Item { Layout.preferredHeight: 4 + 8 * Style.air * win.zoom }
 
             // Play
 
@@ -781,7 +748,7 @@ ApplicationWindow {
                                 anchors.margins: -4
                                 acceptedButtons: Qt.LeftButton
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
+                                pointer: Qt.PointingHandCursor
                                 onClicked: backend.cycleSubdivision()
                                 onStepped: (steps, big) => backend.nudgeSubdivision(steps)
                             }
@@ -798,17 +765,50 @@ ApplicationWindow {
                         }
                     }
 
-                    // Click to mute, scroll for the volume.
-                    SettingItem {
+                    // Click to mute, scroll for the volume: a speaker, its
+                    // waves filling in one after the other as it gets louder,
+                    // or crossed out. The number shows as it changes.
+                    IconButton {
+                        id: volumeIcon
                         objectName: "volumeSetting"
                         anchors.left: parent.horizontalCenter
-                        anchors.leftMargin: parent.gap
+                        anchors.leftMargin: parent.gap - 3 * win.textZoom
                         anchors.verticalCenter: parent.verticalCenter
-                        // Muted, it says so plainly, and quieter.
-                        text: backend.muted ? qsTr("muted") : backend.volume + "%"
-                        quiet: backend.muted
+                        label: backend.muted ? qsTr("Clicks muted") : qsTr("Volume %1%").arg(backend.volume)
+                        key: "M"
+                        Accessible.role: Accessible.Button
+                        Accessible.name: label
                         onActivated: backend.toggleMute()
                         onStepped: (steps, big) => backend.nudgeVolume(steps * 5)
+                        onLabelChanged: repaint()
+                        draw: context => {
+                            context.beginPath()
+                            context.moveTo(3, 8.5)
+                            context.lineTo(5.5, 8.5)
+                            context.lineTo(9.5, 5)
+                            context.lineTo(9.5, 17)
+                            context.lineTo(5.5, 13.5)
+                            context.lineTo(3, 13.5)
+                            context.closePath()
+                            context.stroke()
+                            if (backend.muted) {
+                                context.beginPath()
+                                context.moveTo(13, 8.5)
+                                context.lineTo(18, 13.5)
+                                context.moveTo(18, 8.5)
+                                context.lineTo(13, 13.5)
+                                context.stroke()
+                                return
+                            }
+                            for (let i = 0; i < 3; ++i) {
+                                const filled = Math.max(0, Math.min(1, backend.volume / 100 * 3 - i))
+                                context.globalAlpha = 0.25 + 0.75 * filled
+                                context.beginPath()
+                                context.arc(9.5, 11, 3.2 + i * 2.9, -Math.PI / 4, Math.PI / 4)
+                                context.stroke()
+                            }
+                            context.globalAlpha = 1
+                        }
                     }
                 }
 

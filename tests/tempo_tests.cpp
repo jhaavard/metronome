@@ -816,11 +816,31 @@ private slots:
                 QVERIFY(reads(l.accent, 1, 3));
                 QVERIFY(reads(l.accent, l.accentDot, 3));
                 QVERIFY(reads(l.warning, 1, 4.5));
+                const QColor heading = Theme::headingColor({any(), any(), any()}, l.accent, foreground, behind);
+                QVERIFY(reads(heading, 1, 3));
                 // A colour that reads already is left as it is.
                 if (Theme::contrast(accent, behind) >= 3)
                     QCOMPARE(l.accent, accent);
             }
         }
+    }
+
+    void headingsStandApart() {
+        const QColor behind("#101010"), text("#eeeeee"), orange("#ffa060"), teal("#60c0b0"), blue("#80a0ff");
+        // The first choice that differs from the accent and the text.
+        QCOMPARE(Theme::headingColor({teal, blue}, orange, text, behind), teal);
+        QCOMPARE(Theme::headingColor({teal, blue}, teal, text, behind), blue);
+        QCOMPARE(Theme::headingColor({text, blue}, orange, text, behind), blue);
+        // With none to choose from, the accent.
+        QCOMPARE(Theme::headingColor({}, orange, text, behind), orange);
+        // Never a red, which warns, even one a theme calls yellow.
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkpath("theme"));
+        QVERIFY(write(dir.filePath("theme/colors.toml"),
+                      "background = \"#121212\"\nforeground = \"#bebebe\"\naccent = \"#e68e0d\"\nred = \"#D35F5F\"\n"
+                      "yellow = \"#b91c1c\"\ngreen = \"#FFC107\"\ncyan = \"#bebebe\"\nblue = \"#e68e0d\"\nmagenta = \"#D35F5F\"\n"));
+        const Theme theme(dir.path());
+        QCOMPARE(theme.heading(), QColor("#FFC107"));
     }
 
     void themeFallsBack() {
@@ -1091,7 +1111,7 @@ private slots:
         QCOMPARE(backend.rampBars(), 17);
         auto *remaining = item(window->contentItem(), "rampRemaining");
         QVERIFY(remaining);
-        QCOMPARE(remaining->property("text").toString(), QString("17 bars left"));
+        QCOMPARE(remaining->property("text").toString(), QString("17 bars"));
         // Gradual has no steps to mark on the ramp.
         auto *steps = item(window->contentItem(), "rampSteps");
         QVERIFY(steps);
@@ -1104,18 +1124,89 @@ private slots:
         QCOMPARE(mode->property("current").toString(), QString("Stepwise"));
         QTest::keyClick(window, ']');
         QCOMPARE(backend.stepBpm(), 3);
-        auto *interval = item(window->contentItem(), "rampInterval");
-        QVERIFY(interval);
-        QCOMPARE(interval->property("text").toString(), QString("+3 BPM every 4 bars"));
+        const auto rampText = [&](const QString &name) {
+            return item(window->contentItem(), name)->property("text").toString();
+        };
+        QCOMPARE(rampText("rampStep"), QString("+3 BPM"));
+        QCOMPARE(rampText("rampLength"), QString("4"));
+        QCOMPARE(rampText("rampUnit"), QString("bars"));
+        QCOMPARE(rampText("rampEnding"), QString("hold"));
         // A tick where each step lands, short of the end.
         const int span = std::abs(backend.endBpm() - backend.startBpm());
         QCOMPARE(steps->property("count").toInt(), (span + 2) / 3 - 1);
         QTest::keyClick(window, Qt::Key_E);
-        QCOMPARE(interval->property("text").toString(), QString("+3 BPM every 4 bars · loops"));
-        // Back to Constant, the ramp fades out as it was.
+        QCOMPARE(rampText("rampEnding"), QString("loop"));
+
+        // Each value of the ramp is set by scrolling over it, and only it.
+        const auto scrollOver = [&](const QString &name, int notches, Qt::KeyboardModifiers modifiers = {}) {
+            QTest::qWait(30); // The line is laid out for what it says now.
+            auto *value = item(window->contentItem(), name);
+            const QPoint at = value->mapToScene(QPointF(value->width() / 2, value->height() / 2)).toPoint();
+            QTest::mouseMove(window, at);
+            QWheelEvent scroll(at, window->mapToGlobal(at), {}, {0, 120 * notches}, Qt::NoButton, modifiers,
+                               Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(window, &scroll);
+        };
+        scrollOver("rampStep", 1);
+        QCOMPARE(backend.stepBpm(), 4);
+        scrollOver("rampStep", 1, Qt::ShiftModifier);
+        QCOMPARE(backend.stepBpm(), 9);
+        scrollOver("rampStep", -6);
+        QCOMPARE(backend.stepBpm(), 3);
+        scrollOver("rampLength", 1);
+        QCOMPARE(backend.barsPerStep(), 5);
+        scrollOver("rampLength", -1);
+        QCOMPARE(backend.barsPerStep(), 4);
+        // A value keeps the pointer until the mouse moves, though the values
+        // shift as they change: the wheel goes on changing the unit.
+        const auto scrollHere = [&](const QPoint &at, int notches) {
+            QWheelEvent scroll(at, window->mapToGlobal(at), {}, {0, 120 * notches}, Qt::NoButton, Qt::NoModifier,
+                               Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(window, &scroll);
+            QTest::qWait(30);
+        };
+        QTest::qWait(30);
+        const QPoint onUnit = item(window->contentItem(), "rampUnit")->mapToScene(QPointF(2, 5)).toPoint();
+        QTest::mouseMove(window, onUnit);
+        const int seconds = backend.stepSeconds();
+        auto *rampArea = item(window->contentItem(), "rampArea");
+        QCOMPARE(rampArea->cursor().shape(), Qt::PointingHandCursor);
+        scrollHere(onUnit, 1);
+        // Scrolling hides the pointer, which would cover the value, until
+        // the mouse is moved, more than a finger on the wheel nudges it.
+        QCOMPARE(rampArea->cursor().shape(), Qt::BlankCursor);
+        QTest::mouseMove(window, onUnit + QPoint(1, 1));
+        QCOMPARE(rampArea->cursor().shape(), Qt::BlankCursor);
+        QVERIFY(backend.rampByTime());
+        QCOMPARE(rampText("rampUnit"), QString("min"));
+        scrollHere(onUnit, 1);
+        QCOMPARE(backend.stepSeconds(), seconds);
+        scrollHere(onUnit, -1);
+        QVERIFY(!backend.rampByTime());
+        QCOMPARE(backend.barsPerStep(), 4);
+        QTest::mouseMove(window, onUnit + QPoint(6, 1));
+        QCOMPARE(rampArea->cursor().shape(), Qt::PointingHandCursor);
+        // A click on it switches too.
+        QTest::mouseClick(window, Qt::LeftButton, {}, onUnit);
+        QVERIFY(backend.rampByTime());
+        scrollOver("rampLength", 1);
+        QCOMPARE(backend.stepSeconds(), seconds + 1);
+        scrollOver("rampLength", -1);
+        scrollOver("rampUnit", -1);
+        QVERIFY(!backend.rampByTime());
+        scrollOver("rampEnding", -1);
+        QCOMPARE(rampText("rampEnding"), QString("hold"));
+        scrollOver("rampEnding", -1);
+        QCOMPARE(rampText("rampEnding"), QString("stop"));
+        scrollOver("rampEnding", -1);
+        QCOMPARE(rampText("rampEnding"), QString("loop"));
+
+        // Back to Constant, the ramp fades out as it was, and out of reach.
         QTest::keyClick(window, Qt::Key_R);
         QCOMPARE(backend.rampMode(), int(Backend::Off));
-        QCOMPARE(interval->property("text").toString(), QString("+3 BPM every 4 bars · loops"));
+        QCOMPARE(rampText("rampStep"), QString("+3 BPM"));
+        scrollOver("rampStep", 1);
+        QCOMPARE(backend.stepBpm(), 3);
         QTest::keyClick(window, Qt::Key_R);
         QTest::keyClick(window, Qt::Key_R);
         QCOMPARE(backend.rampMode(), int(Backend::Step));
@@ -1140,6 +1231,21 @@ private slots:
                           Qt::NoScrollPhase, false);
         QCoreApplication::sendEvent(window, &wheel);
         QCOMPARE(backend.startBpm(), tapped + 1);
+
+        // The speaker mutes at a click, and scrolling over it says how loud.
+        auto *speaker = item(window->contentItem(), "volumeSetting");
+        QVERIFY(speaker);
+        const QPoint onSpeaker = speaker->mapToScene(QPointF(speaker->width() / 2, speaker->height() / 2)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, {}, onSpeaker);
+        QVERIFY(backend.muted());
+        QTest::mouseClick(window, Qt::LeftButton, {}, onSpeaker);
+        QVERIFY(!backend.muted());
+        const int loud = backend.volume();
+        QWheelEvent quieter(onSpeaker, window->mapToGlobal(onSpeaker), {}, {0, -120}, Qt::NoButton, Qt::NoModifier,
+                            Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(window, &quieter);
+        QCOMPARE(backend.volume(), loud - 5);
+        QCOMPARE(toast->property("text").toString(), QString("Volume %1%").arg(loud - 5));
 
         // The settings line shows what the keys change.
         QTest::keyClick(window, Qt::Key_D);

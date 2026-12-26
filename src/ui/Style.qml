@@ -7,10 +7,13 @@ pragma Singleton
 import QtQuick
 
 QtObject {
-    property real windowWidth: 350
-    property real windowHeight: 440
+    property real windowWidth: 380
+    property real windowHeight: 500
 
-    readonly property real zoom: Math.max(1, Math.min(3, Math.min(windowWidth / 350, windowHeight / 440)))
+    readonly property real zoom: Math.max(1, Math.min(3, Math.min(windowWidth / 380, windowHeight / 500)))
+    // How much of the room the design has between its parts there is: all of
+    // it from 500 high, and none at 440, where they sit close together.
+    readonly property real air: Math.max(0, Math.min(1, (windowHeight / zoom - 440) / 60))
     readonly property real textZoom: 1 + (zoom - 1) * 0.6
     readonly property real textL: 13 * textZoom
     readonly property real textM: 11 * textZoom

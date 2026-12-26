@@ -10,6 +10,9 @@ Label {
     signal stepped(int steps, bool big)
     // Dimmer, for a setting that is off.
     property bool quiet: false
+    // Whether a click does something too, or only scrolling, which the
+    // pointer shows.
+    property bool clickable: true
     color: theme.foreground
     opacity: settingArea.containsMouse ? Style.inkHigh : quiet ? Style.inkLow : Style.inkMid
     font.pixelSize: Style.textM
@@ -19,7 +22,7 @@ Label {
         anchors.margins: -4
         acceptedButtons: Qt.LeftButton
         hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
+        pointer: setting.clickable ? Qt.PointingHandCursor : Qt.SizeVerCursor
         onClicked: setting.activated()
         onStepped: (steps, big) => setting.stepped(steps, big)
     }

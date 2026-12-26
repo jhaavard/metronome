@@ -16,15 +16,22 @@ they have only asked for changes to the views, and to cut them down to six.
 
 ## Latest changes
 
-Made 2026-12-18, committed and pushed 2026-12-26:
+2026-12-26, the controls, all asked for by the user:
 
-1. **Heartbeat:** starting again keeps the heartbeats still on the line until
-   the cursor draws over them.
-2. **Tunnel:** a new frame fades in rather than popping up.
-3. **Small-window tape:** the numbers shrink so about nine fit across, and the
-   window no longer widens for them. `windowfit.{h,cpp}` is gone.
-4. **Views removed:** Count, Jelly, Jumble and Polygon, with
-   `jellybody.{h,cpp}` and the tape's messy mode. They are in git at `cc746a6`.
+- **Ramp settings** are columns under the ramp's line (Step, Every or Over,
+  Then, Left), each value set by scrolling over it (`src/ui/RampSettings.qml`).
+  A first try as one underlined sentence was "ugly".
+- **The pointer hides** while scrolling a value (`WheelArea`), until the mouse
+  moves more than 4 px.
+- **Two theme colours:** the accent for what is live or chosen, and
+  `theme.heading` for headings, picked for each theme and never red.
+- **Roomier window:** designed at 380 × 500; the gaps close up in a smaller one
+  (`Style.air`). The user's Hyprland rule opens it at that size.
+- **Volume** is a speaker icon whose waves fill in.
+
+2026-12-18: Heartbeat keeps its line on restart, the Tunnel's frames fade in,
+the number tape fits the small window, and Count, Jelly, Jumble and Polygon
+were removed (they are in git at `cc746a6`).
 
 ## What it does today
 
@@ -51,7 +58,7 @@ Made 2026-12-18, committed and pushed 2026-12-26:
   `TapePiece` are the number tape that Bounce and Popcorn share.
 - `src/waterline` is Drops' water, `src/glyphs` finds where the Bounce's ball
   meets a digit's ink, `src/theme` the palette and contrast.
-- `tests/tempo_tests.cpp`: 45 tests, about 15 s. One drives the real window and
+- `tests/tempo_tests.cpp`: 46 tests, about 15 s. One drives the real window and
   fails on any QML warning. CI runs them on every push.
 
 ## Worth knowing
@@ -77,7 +84,7 @@ Made 2026-12-18, committed and pushed 2026-12-26:
   Sightread had a similar problem and got from 43 ms chunks to 5 ms with a
   direct PipeWire stream (`~/Work/sightread/src/pipewireoutput.{h,cpp}`).
   Changing the latency makes the saved sync values wrong.
-- **Not confirmed by the user:** the four latest changes. The Tunnel's
+- **Not confirmed by the user:** the changes of 2026-12-18. The Tunnel's
   fade-in, and Bounce and Popcorn moving in the small window, were never
   watched on a real screen either.
 - **Screenshot:** `docs/screenshot.png` is from before v0.1.0 and shows a window

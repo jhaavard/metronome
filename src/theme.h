@@ -43,6 +43,11 @@ class Theme : public QObject {
     Q_PROPERTY(qreal inkLow READ inkLow NOTIFY changed)
     Q_PROPERTY(qreal inkDot READ inkDot NOTIFY changed)
     Q_PROPERTY(qreal accentDot READ accentDot NOTIFY changed)
+    // The accent for words, which need more contrast than a dot does; and a
+    // second colour of the theme's, apart from the accent and the text, for
+    // headings.
+    Q_PROPERTY(QColor accentText READ accentText NOTIFY changed)
+    Q_PROPERTY(QColor heading READ heading NOTIFY changed)
     // The theme's red, for a warning in words.
     Q_PROPERTY(QColor warning READ warning NOTIFY changed)
 
@@ -69,6 +74,8 @@ public:
     qreal inkDot() const { return m_legible.inkDot; }
     qreal accentDot() const { return m_legible.accentDot; }
     QColor warning() const { return m_legible.warning; }
+    QColor accentText() const { return m_accentText; }
+    QColor heading() const { return m_heading; }
 
     struct Palette {
         QHash<QString, QColor> colors;
@@ -87,6 +94,11 @@ public:
     };
     static Legibility legibility(const QColor &background, const QColor &foreground, const QColor &accent,
                                  const QColor &red, bool glass);
+    // The colour for headings among these, in order of preference: the
+    // first that, made to read on what is behind it, stands clearly apart
+    // from the accent and the text; or the one that comes nearest to it.
+    static QColor headingColor(const QList<QColor> &choices, const QColor &accent, const QColor &foreground,
+                               const QColor &behind);
     // The WCAG contrast between two colours, from 1 to 21.
     static qreal contrast(const QColor &a, const QColor &b);
 
@@ -104,6 +116,7 @@ private:
     bool m_light = false;
     bool m_glass = false;
     Legibility m_legible;
+    QColor m_accentText, m_heading;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
     QString m_hyprctl;

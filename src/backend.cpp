@@ -661,7 +661,8 @@ void Backend::setRampEnd(int end) {
     configChanged();
 }
 
-void Backend::cycleRampEnd() { setRampEnd((m_config.rampEnd + 1) % 3); }
+void Backend::cycleRampEnd() { nudgeRampEnd(1); }
+void Backend::nudgeRampEnd(int delta) { setRampEnd(((m_config.rampEnd + delta) % 3 + 3) % 3); }
 
 void Backend::setRampByTime(bool byTime) {
     if (m_config.byTime == byTime)

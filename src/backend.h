@@ -233,7 +233,10 @@ public:
     Q_INVOKABLE void cycleRampMode();
     Q_INVOKABLE void setRampMode(int mode);
     Q_INVOKABLE void cycleRampEnd();
+    // The next way to end, or the one before, round and round.
+    Q_INVOKABLE void nudgeRampEnd(int delta);
     Q_INVOKABLE void toggleRampByTime();
+    Q_INVOKABLE void setRampByTime(bool byTime);
     Q_INVOKABLE void toggleGlass();
     Q_INVOKABLE void cycleView();
     // Shows this view, by its name (one of views).
@@ -322,7 +325,6 @@ private:
     QVariantMap settingsMap() const;
     void applySettings(const QVariantMap &values);
     void saveSettings();
-    void setRampByTime(bool byTime);
     void configChanged();
     void showPosition(const ClockPosition &position);
     void onTick();

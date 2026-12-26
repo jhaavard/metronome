@@ -73,6 +73,11 @@ QColor readable(const QColor &colour, const QColor &background, const QColor &te
     return extreme;
 }
 
+// How far apart two colours are, from 0 to about 1.7.
+double apart(const QColor &a, const QColor &b) {
+    return std::hypot(a.redF() - b.redF(), a.greenF() - b.greenF(), a.blueF() - b.blueF());
+}
+
 } // namespace
 
 Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, const QString &hyprlandEvents)
@@ -259,6 +264,34 @@ void Theme::setGlass(bool glass) {
 
 void Theme::updateLegibility() {
     m_legible = legibility(background(), foreground(), color("accent"), color("red"), m_glass);
+    m_accentText = readable(color("accent"), m_legible.behind, foreground(), 4.5);
+    // Not red, which warns, whatever name a theme has it under.
+    const auto warns = [red = color("red")](const QColor &c) {
+        const int hue = c.hsvHue();
+        return apart(c, red) < 0.2 || (c.hsvSaturationF() > 0.5 && hue >= 0 && (hue < 15 || hue > 345));
+    };
+    QList<QColor> choices;
+    for (const char *name : {"cyan", "blue", "magenta", "green", "yellow"})
+        if (const QColor c = m_colors.value(QLatin1String(name)); c.isValid() && !warns(c))
+            choices << c;
+    m_heading = headingColor(choices, m_accentText, foreground(), m_legible.behind);
+}
+
+QColor Theme::headingColor(const QList<QColor> &choices, const QColor &accent, const QColor &foreground,
+                           const QColor &behind) {
+    QColor best = accent;
+    double most = 0;
+    for (const QColor &choice : choices) {
+        const QColor c = readable(choice, behind, foreground, 4.5);
+        const double d = std::min(apart(c, accent), apart(c, foreground));
+        if (d >= 0.3)
+            return c;
+        if (d > most) {
+            most = d;
+            best = c;
+        }
+    }
+    return best;
 }
 
 // Black or white, whichever reads on the accent (WCAG relative luminance).

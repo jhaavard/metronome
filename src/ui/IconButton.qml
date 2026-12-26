@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import Tempo
 
-// A small line icon at the top of the window that opens something, with
-// its key in a tooltip; clicking it does the same as the key.
+// A small line icon that opens or sets something, with its key in a
+// tooltip; clicking it does the same as the key.
 Item {
     id: button
     // The drawing, on a 22 × 22 grid, in the text colour; what it opens,
@@ -14,9 +14,12 @@ Item {
     signal activated
     // Scrolled over, for a button that sets an amount.
     signal stepped(int steps, bool big)
+    // Draws it again, for a drawing that shows a value.
+    function repaint() { drawing.requestPaint() }
     implicitWidth: 22 * Style.textZoom
     implicitHeight: implicitWidth
     Icon {
+        id: drawing
         anchors.fill: parent
         unit: 22
         opacity: area.containsMouse ? Style.inkHigh : Style.inkMid
@@ -35,7 +38,7 @@ Item {
         anchors.margins: -6
         acceptedButtons: Qt.LeftButton
         hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
+        pointer: Qt.PointingHandCursor
         onClicked: button.activated()
         onStepped: (steps, big) => button.stepped(steps, big)
     }
