@@ -84,8 +84,12 @@ Item {
             const accented = onBeat && ((scene.accents >> beat) & 1)
             const silent = onBeat && ((scene.silentBeats >> beat) & 1)
             const s = scaleAt(before)
-            // Faint far off, bright near, fading as it flies past.
-            const nearness = before >= 0 ? Math.pow(s, 1.6) : Math.max(0, 1 + before / 0.25)
+            // Faint far off, bright near, fading as it flies past; and
+            // fading in from nothing as it comes into sight, over its
+            // first three quarters of a beat.
+            const sighted = Math.min(1, (ahead + 0.5 - before) / 0.75)
+            const nearness = (before >= 0 ? Math.pow(s, 1.6) : Math.max(0, 1 + before / 0.25))
+                             * sighted * sighted * (3 - 2 * sighted)
             const strength = !onBeat ? 0.45 : silent ? 0.35 : 1
             list.push({
                 before: before, scale: s, beat: beat, onBeat: onBeat, accented: accented,
