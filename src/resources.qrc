@@ -1,6 +1,6 @@
 <RCC>
     <qresource prefix="/">
-        <file alias="tempo.svg">../share/tempo.svg</file>
+        <file alias="tempo-metronome.svg">../share/tempo-metronome.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
     </qresource>
 </RCC>

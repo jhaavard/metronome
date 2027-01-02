@@ -542,6 +542,42 @@ private slots:
         QVERIFY(!backend.preset(3).value("saved").toBool());
     }
 
+    void aPresetDeletedOrReplacedComesBack() {
+        QTemporaryDir dir;
+        const QString file = dir.filePath("presets.conf");
+        {
+            Backend backend(file);
+            QCOMPARE(backend.undoSlot(), -1);
+            backend.setStartBpm(90);
+            backend.savePreset(2);
+            QCOMPARE(backend.undoSlot(), -1); // the slot was empty
+            backend.deletePreset(2);
+            QCOMPARE(backend.undoSlot(), 2);
+            QVERIFY(backend.undoIsDelete());
+            backend.undoPreset();
+            QCOMPARE(backend.undoSlot(), -1);
+            QCOMPARE(backend.preset(2).value("startBpm").toInt(), 90);
+
+            backend.setStartBpm(100);
+            backend.savePreset(2);
+            QCOMPARE(backend.undoSlot(), 2);
+            QVERIFY(!backend.undoIsDelete());
+            backend.savePreset(2); // the same again changes nothing
+            backend.undoPreset();
+            QCOMPARE(backend.preset(2).value("startBpm").toInt(), 90);
+
+            // A new preset in the slot just emptied is not undone away.
+            backend.deletePreset(2);
+            backend.savePreset(2);
+            QCOMPARE(backend.undoSlot(), -1);
+            backend.setStartBpm(70);
+            backend.savePreset(2);
+            backend.undoPreset();
+        }
+        Backend again(file);
+        QCOMPARE(again.preset(2).value("startBpm").toInt(), 100);
+    }
+
     void gapCycles() {
         Backend backend(settingsFile());
         QList<int> play;
@@ -1486,6 +1522,15 @@ private slots:
         QVERIFY(presets->property("opened").toBool());
         backend.nudgeStartBpm(1);
         QVERIFY(!backend.presetIsCurrent(1));
+        // Saved over, the preset comes back with Ctrl+Z, as the note says.
+        auto *note = window->findChild<QObject *>("presetNote");
+        QVERIFY(note);
+        QTest::keyClick(window, Qt::Key_2, Qt::ControlModifier);
+        QVERIFY(backend.presetIsCurrent(1));
+        QVERIFY(note->property("text").toString().startsWith("Replaced preset 2"));
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QVERIFY(!backend.presetIsCurrent(1));
+        QCOMPARE(backend.undoSlot(), -1);
         QTest::keyClick(window, Qt::Key_P);
         QTRY_VERIFY(!presets->property("visible").toBool());
 

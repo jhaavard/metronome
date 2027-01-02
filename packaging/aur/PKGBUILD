@@ -1,0 +1,31 @@
+pkgname=tempo-metronome
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='Practice metronome with tempo ramps, animated beat views and a practice timer, following the Omarchy theme'
+arch=('x86_64' 'aarch64')
+url='https://github.com/jhaavard/metronome'
+license=('MIT')
+depends=('glibc' 'hicolor-icon-theme' 'libgcc' 'libpipewire' 'libpulse' 'libstdc++' 'qt6-base' 'qt6-declarative' 'qt6-multimedia' 'qt6-svg')
+# The views' shaders are compiled as it builds.
+makedepends=('cmake' 'qt6-shadertools')
+# The tests run a silent PipeWire server of their own.
+checkdepends=('pipewire' 'pipewire-pulse')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+# Filled in once the release is tagged: updpkgsums
+sha256sums=('SKIP')
+
+build() {
+  cmake -S "metronome-$pkgver" -B build \
+    -DCMAKE_BUILD_TYPE=None \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -Wno-dev
+  cmake --build build
+}
+
+check() {
+  ctest --test-dir build --output-on-failure
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}

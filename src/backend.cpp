@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cmath>
 #include <type_traits>
+#include <utility>
 
 double tempoAt(const RampConfig &c, int beatsIn, double secondsIn) {
     beatsIn = std::max(0, beatsIn);
@@ -943,6 +944,16 @@ void Backend::savePreset(int slot) {
     if (slot < 0 || slot >= static_cast<int>(m_presets.size()))
         return;
 
+    // Saved over another preset, that one can be brought back. Into the slot
+    // just deleted, undoing would lose the new one.
+    if (const QVariantMap before = preset(slot); before.isEmpty()) {
+        if (slot == m_undoSlot)
+            m_undoSlot = -1;
+    } else if (!presetIsCurrent(slot)) {
+        m_undoSlot = slot;
+        m_undoIsDelete = false;
+        m_undoPreset = before;
+    }
     QVariantMap saved = settingsMap();
     saved.insert(QStringLiteral("saved"), true);
     m_presets[static_cast<size_t>(slot)] = saved;
@@ -950,9 +961,21 @@ void Backend::savePreset(int slot) {
 }
 
 void Backend::deletePreset(int slot) {
-    if (slot < 0 || slot >= presetSlots())
+    if (slot < 0 || slot >= presetSlots() || preset(slot).isEmpty())
         return;
+    m_undoSlot = slot;
+    m_undoIsDelete = true;
+    m_undoPreset = preset(slot);
     m_presets[static_cast<size_t>(slot)].clear();
+    storePreset(slot);
+}
+
+// Brings back the preset last deleted or saved over.
+void Backend::undoPreset() {
+    if (m_undoSlot < 0)
+        return;
+    const int slot = std::exchange(m_undoSlot, -1);
+    m_presets[static_cast<size_t>(slot)] = m_undoPreset;
     storePreset(slot);
 }
 

@@ -193,6 +193,12 @@ ApplicationWindow {
             }
         }
     }
+    Shortcut {
+        sequence: "Ctrl+Z"
+        context: Qt.ApplicationShortcut
+        enabled: presetPopup.opened && backend.undoSlot >= 0
+        onActivated: backend.undoPreset()
+    }
     Shortcut { sequence: "Q"; onActivated: Qt.quit() }
     Shortcut { sequence: "F"; onActivated: win.toggleFullScreen() }
     Shortcut { sequence: "Space"; onActivated: backend.togglePlay() }

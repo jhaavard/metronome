@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tempo
+GenericName=Metronome
+Comment=Practice metronome with smooth tempo ramps
+Exec=tempo-metronome
+Icon=tempo-metronome
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+Keywords=bpm;beat;click;rhythm;practice;drums;
+StartupWMClass=tempo-metronome

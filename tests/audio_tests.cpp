@@ -116,6 +116,13 @@ private slots:
         QTRY_COMPARE(volume(), 40);
         const QString now = pactl({"get-sink-volume", "nowhere"});
         QVERIFY2(now.contains(" 40%") && now.contains(" 20%"), qPrintable(now));
+        // Down to nothing and up again, the balance is still there.
+        speaker.setVolume(0);
+        QTRY_COMPARE(volume(), 0);
+        speaker.setVolume(30);
+        QTRY_COMPARE(volume(), 30);
+        const QString back = pactl({"get-sink-volume", "nowhere"});
+        QVERIFY2(back.contains(" 30%") && back.contains(" 15%"), qPrintable(back));
 
         pactl({"set-sink-volume", "nowhere", "55%"});
         QTRY_COMPARE(volume(), 55);

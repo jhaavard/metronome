@@ -12,6 +12,9 @@
 #include <QTimer>
 #include <QUrl>
 
+#include <cstdio>
+#include <cstring>
+
 #include "backend.h"
 #include "theme.h"
 #include "translator.h"
@@ -20,20 +23,37 @@
 Q_IMPORT_QML_PLUGIN(TempoPlugin)
 
 int main(int argc, char *argv[]) {
+    // Answered before Qt starts, so they work without a display too.
+    for (int i = 1; i < argc; ++i) {
+        if (!std::strcmp(argv[i], "--version") || !std::strcmp(argv[i], "-v")) {
+            std::puts("tempo-metronome " TEMPO_VERSION);
+            return 0;
+        }
+        if (!std::strcmp(argv[i], "--help") || !std::strcmp(argv[i], "-h")) {
+            std::puts("Usage: tempo-metronome\n\n"
+                      "Tempo, a practice metronome with smooth tempo ramps.\n"
+                      "Press H in the window for its keys.\n\n"
+                      "  -h, --help     Show this help\n"
+                      "  -v, --version  Show the version");
+            return 0;
+        }
+    }
+
     // Needed so a glass (translucent) window can show the desktop behind it.
     QQuickWindow::setDefaultAlphaBuffer(true);
 
     QGuiApplication app(argc, argv);
+    // These two name the settings file, ~/.config/Tempo/tempo.conf.
     app.setApplicationName("tempo");
     app.setOrganizationName("Tempo");
     app.setApplicationVersion(QStringLiteral(TEMPO_VERSION));
     QGuiApplication::setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
 
-    // Matches the window to tempo.desktop, so the compositor (Wayland app_id)
+    // Matches the window to tempo-metronome.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers
     // a run from build/, and needs qt6-svg's icon engine.
-    app.setDesktopFileName("tempo");
-    app.setWindowIcon(QIcon::fromTheme("tempo", QIcon(":/tempo.svg")));
+    app.setDesktopFileName("tempo-metronome");
+    app.setWindowIcon(QIcon::fromTheme("tempo-metronome", QIcon(":/tempo-metronome.svg")));
 
     QQuickStyle::setStyle("Material");
 

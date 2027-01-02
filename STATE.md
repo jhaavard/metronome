@@ -1,4 +1,4 @@
-# Tempo: where it stands (2026-12-26)
+# Tempo: where it stands (2027-01-02)
 
 A snapshot for picking the work up in a new session. Read this first, then
 the section of `README.md` you're changing (every feature and key, as the
@@ -9,12 +9,22 @@ user reads them). There is no `CLAUDE.md`; the rules are below.
 A practice metronome with tempo ramps, for one user so far, made to fit
 Omarchy. C++17, Qt 6 Quick (Material), CMake, one binary, installed to
 `~/.local`. English only. GitHub: `jhaavard/metronome`, branch `main`, tag
-`v0.1.0` (2026-12-14); `main` is well ahead of the tag.
+`v0.1.0` (2026-12-14). v0.2.0 is prepared but not tagged (see Publishing).
 
 On 2026-12-15 the user said: no more features for the time being. Since then
 they have only asked for changes to the views, and to cut them down to six.
 
 ## Latest changes
+
+2027-01-02, for the AUR package (v0.2.0):
+
+- **Renamed** to `tempo-metronome`: the command, icon, app id, desktop file and
+  package. The app is still called Tempo, and its settings are still in
+  `~/.config/Tempo/tempo.conf`.
+- **Presets:** the last one deleted or saved over comes back with Ctrl+Z, or a
+  click on the note at the foot.
+- **A picked output's balance** survives its volume going to 0.
+- `--version` and `--help`.
 
 2026-12-26, the controls, all asked for by the user:
 
@@ -94,30 +104,31 @@ were removed (they are in git at `cc746a6`).
 - **Not confirmed by the user:** the changes of 2026-12-18. The Tunnel's
   fade-in, and Bounce and Popcorn moving in the small window, were never
   watched on a real screen either.
-- **Screenshot:** `docs/screenshot.png` is from before v0.1.0 and shows a window
-  that no longer exists. Retake it before publishing.
 - **README:** the views are one very long paragraph; an entry each would read better.
 - **Shortcuts:** the user has since asked for standard combinations in their apps
   (Ctrl+S, F1, F11, Ctrl+Q). Tempo still uses single letters. Not asked for here.
 - **Glass** is made safe for a white page behind it, so low-contrast themes are
   nearly opaque. The user's choice to make.
 
-## Publishing: on hold
+## Publishing: v0.2.0 prepared
 
-The user is trying it out first. Don't publish, tag or rename until they say so.
+The user chose the name `tempo-metronome` and asked for v0.2.0 to be prepared
+(2027-01-02). Don't push, tag or publish until they say so. What is left:
 
-- **The name isn't settled.** `tempo` clashes with Arch's Grafana Tempo.
-  Candidates: package it as `tempo-metronome`, or rename the app (`omatempo`).
-  A rename moves the command, icon, app id and `~/.config/Tempo`, so do it
-  before anyone else installs it, and carry the presets over.
-- **The recipe** is drafted in `~/Work/tempo-pkg/pkgbuilds/tempo/`, for v0.1.0.
-  A new release needs its version and checksum updated.
+1. Push `main`, tag `v0.2.0` and push the tag.
+2. In `packaging/aur`, `updpkgsums` and `makepkg --printsrcinfo > .SRCINFO`, in
+   a copy for the AUR: the checksum can't be in the release it is of.
+3. Push that to `ssh://aur@aur.archlinux.org/tempo-metronome.git` (needs an AUR
+   account with the user's SSH key).
+4. Once the package is installed, remove the copy in `~/.local`, which hides it.
+
+`~/Work/tempo-pkg` is the old draft for v0.1.0, no longer used.
 
 ## Working on it
 
 - `bin/test` after every change (qmllint, then the tests), then
   `cmake --install build --prefix ~/.local`.
-- Never close the user's running Tempo; they restart it. `pgrep -a tempo` shows
+- Never close the user's running Tempo; they restart it. `pgrep -af tempo-metronome` shows
   whether one is running.
 - Commit and push only when asked.
 - Nothing may move when switching between Constant, Gradual and Stepwise: the

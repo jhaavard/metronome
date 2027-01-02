@@ -1,8 +1,9 @@
 cmake_minimum_required(VERSION 3.21)
-project(tempo VERSION 0.1.0 LANGUAGES CXX)
+project(tempo VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_SKIP_INSTALL_RPATH ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 if(NOT CMAKE_BUILD_TYPE)
@@ -64,6 +65,9 @@ qt_add_qml_module(tempo_core
 
 add_executable(tempo src/main.cpp src/resources.qrc)
 target_link_libraries(tempo PRIVATE tempo_core tempo_coreplugin)
+# The app is Tempo, but the command, icon, app id and package are
+# tempo-metronome: Arch's `tempo` is Grafana's.
+set_target_properties(tempo PROPERTIES OUTPUT_NAME tempo-metronome)
 # Shaders are compiled at build time into the resources, as :/shaders/*.qsb.
 file(GLOB tempo_shaders CONFIGURE_DEPENDS src/shaders/*.frag)
 qt_add_shaders(tempo "tempo_shaders" PREFIX "/" BASE src FILES ${tempo_shaders})
@@ -87,6 +91,6 @@ set_tests_properties(audio_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscree
 # before it is packaged; a package installs the same files under /usr.
 include(GNUInstallDirs)
 install(TARGETS tempo RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(FILES share/tempo.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-install(FILES share/tempo.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
-install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/tempo)
+install(FILES share/tempo-metronome.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES share/tempo-metronome.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/tempo-metronome)

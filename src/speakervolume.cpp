@@ -14,7 +14,8 @@ struct SpeakerVolume::Impl {
     QByteArray output;
     int serial = 0;
     bool ready = false;
-    // The channels as last read, which a new volume keeps the balance of.
+    // The channels as last read with any sound in them, which a new volume
+    // keeps the balance of: at 0 they are all alike, and it would be lost.
     pa_cvolume channels{};
 
     struct Asked {
@@ -47,7 +48,8 @@ struct SpeakerVolume::Impl {
         Impl *impl = asked->impl;
         if (!info || asked->serial != impl->serial)
             return;
-        impl->channels = info->volume;
+        if (pa_cvolume_max(&info->volume) > PA_VOLUME_MUTED || impl->channels.channels != info->volume.channels)
+            impl->channels = info->volume;
         const int percent = static_cast<int>(std::lround(pa_cvolume_max(&info->volume) * 100.0 / PA_VOLUME_NORM));
         const bool muted = info->mute != 0;
         SpeakerVolume *owner = impl->owner;
@@ -155,8 +157,9 @@ void SpeakerVolume::setVolume(int percent) {
     pa_threaded_mainloop_lock(m_impl->loop);
     if (m_impl->ready && m_impl->channels.channels > 0) {
         m_impl->serial = ++m_serial;
-        pa_cvolume_scale(&m_impl->channels, static_cast<pa_volume_t>(std::lround(std::max(0, percent) * double(PA_VOLUME_NORM) / 100)));
-        Impl::done(pa_context_set_sink_volume_by_name(m_impl->context, m_impl->output.constData(), &m_impl->channels,
+        pa_cvolume scaled = m_impl->channels;
+        pa_cvolume_scale(&scaled, static_cast<pa_volume_t>(std::lround(std::max(0, percent) * double(PA_VOLUME_NORM) / 100)));
+        Impl::done(pa_context_set_sink_volume_by_name(m_impl->context, m_impl->output.constData(), &scaled,
                                                       Impl::onSet, m_impl));
     }
     pa_threaded_mainloop_unlock(m_impl->loop);

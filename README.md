@@ -2,7 +2,7 @@
 
 Practice metronome with smooth tempo ramps for Omarchy.
 
-![Tempo](docs/screenshot.png)
+<img src="docs/screenshot.png" alt="Tempo playing a stepwise ramp, in the Bounce view" width="380">
 
 Choose **Constant** to hold the start tempo, **Gradual** to move smoothly toward the end tempo, or **Stepwise** to change by increments. Gradual and Stepwise modes can use bars or time (for example, every 5 seconds). Press **G** for a glassy translucent window.
 
@@ -22,7 +22,7 @@ The beats are drawn as a faded scene in the band between the tempo and the row o
 
 ## Presets
 
-P opens nine preset slots. Saving to one (its disk icon, or Ctrl+1–9) asks for a name at once: type it and press Enter, or Escape to leave it. Hovering a saved slot shows a pencil to rename it and a cross to delete it. The slot that matches the settings now is highlighted.
+P opens nine preset slots. Saving to one (its disk icon, or Ctrl+1–9) keeps the settings as they are now, and the slot shows what it holds: the tempo and the ramp. Hovering a saved slot shows a cross to delete it. If you delete a preset or save over one, Ctrl+Z (or a click on the note at the foot) brings the last one back. The slot that matches the settings now is highlighted.
 
 ## Shortcuts
 
@@ -45,7 +45,7 @@ P opens nine preset slots. Saving to one (its disk icon, or Ctrl+1–9) asks for
 | Shift+C | Start the practice timer over |
 | Shift+M | Gap bars: some bars with clicks, then some without (1 and 1, 2 and 2, 4 and 4, off) |
 | V | Cycle beat visualization (Bounce, Drops, Heartbeat, Popcorn, Tunnel, Zen) |
-| P | Show or hide presets (1–9 loads a slot, Ctrl+1–9 saves to it, while they are open) |
+| P | Show or hide presets (1–9 loads a slot, Ctrl+1–9 saves to it, Ctrl+Z brings back the last one deleted or saved over, while they are open) |
 | G | Toggle glass background |
 | F | Toggle full screen |
 | Ctrl+← → | Move the beats on screen 5 ms earlier or later, if they look off from the clicks; kept for each audio output |
@@ -55,9 +55,19 @@ P opens nine preset slots. Saving to one (its disk icon, or Ctrl+1–9) asks for
 
 Your settings, the practice timer's length among them, are kept between runs, and presets also keep the accents, clicks per beat and ramp end. The beats on screen wait for as long as PipeWire says the output delays its sound, a Bluetooth speaker far longer than a screen's, so they land with the click you hear; if they still look early or late on your system, Ctrl+← → moves them. The clicks follow the system's default output, or go to the one picked in the settings whenever it is connected. With the default, plugging in headphones or choosing another output moves them there. Without a working audio output, the beats still show and the window says *No audio output*.
 
+## Install
+
+On Arch and Omarchy, from the AUR:
+
+```bash
+yay -S tempo-metronome
+```
+
+The app is called Tempo in the launcher; its command is `tempo-metronome`, as Arch's `tempo` is another program.
+
 ## Build
 
-It needs CMake and Qt 6 with Qt Declarative, Qt Multimedia and Qt Shader Tools, and PipeWire's library (on Arch, `qt6-base qt6-declarative qt6-multimedia qt6-shadertools libpipewire`); the shaders are compiled as it builds.
+It needs CMake and Qt 6 with Qt Declarative, Qt Multimedia and Qt Shader Tools, and the libraries of PipeWire and PulseAudio (on Arch, `cmake qt6-base qt6-declarative qt6-multimedia qt6-shadertools qt6-svg libpipewire libpulse`; the tests also need `pipewire pipewire-pulse`); the shaders are compiled as it builds.
 
 ```bash
 bin/build

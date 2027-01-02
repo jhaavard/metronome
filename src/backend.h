@@ -159,6 +159,10 @@ class Backend : public QObject {
     Q_PROPERTY(int rampEnd READ rampEnd NOTIFY rampEndChanged)
     Q_PROPERTY(int presetSlots READ presetSlots CONSTANT)
     Q_PROPERTY(int presetRevision READ presetRevision NOTIFY presetsChanged)
+    // The slot last deleted or saved over, which undoPreset brings back, or
+    // -1; and whether it was deleted.
+    Q_PROPERTY(int undoSlot READ undoSlot NOTIFY presetsChanged)
+    Q_PROPERTY(bool undoIsDelete READ undoIsDelete NOTIFY presetsChanged)
     Q_PROPERTY(int configRevision READ configRevision NOTIFY configRevisionChanged)
     // The practice timer: how long a practice is, in minutes (0 when off),
     // and how many seconds of it are left.
@@ -232,6 +236,8 @@ public:
     void setOutputs(const QList<Output> &outputs, const QByteArray &defaultId);
     int presetSlots() const { return static_cast<int>(m_presets.size()); }
     int presetRevision() const { return m_presetRevision; }
+    int undoSlot() const { return m_undoSlot; }
+    bool undoIsDelete() const { return m_undoIsDelete; }
     int configRevision() const { return m_configRevision; }
     const RampConfig &config() const { return m_config; }
     int practiceMinutes() const { return m_practiceMinutes; }
@@ -302,6 +308,7 @@ public:
     Q_INVOKABLE QVariantMap preset(int slot) const;
     Q_INVOKABLE void savePreset(int slot);
     Q_INVOKABLE void deletePreset(int slot);
+    Q_INVOKABLE void undoPreset();
     // Whether the settings now are the ones this slot holds.
     Q_INVOKABLE bool presetIsCurrent(int slot) const;
     Q_INVOKABLE void loadPreset(int slot);
@@ -397,6 +404,9 @@ private:
     int m_presetRevision = 0;
     int m_configRevision = 0;
     std::array<QVariantMap, 9> m_presets;
+    int m_undoSlot = -1;
+    bool m_undoIsDelete = false;
+    QVariantMap m_undoPreset;
 
     int m_volume = 85;
     std::unique_ptr<SpeakerVolume> m_speaker;

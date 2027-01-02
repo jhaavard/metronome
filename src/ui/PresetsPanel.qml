@@ -175,7 +175,10 @@ Panel {
                         objectName: "deletePreset"
                         visible: slot.saved && (slotArea.containsMouse || hovered)
                         note: qsTr("Delete preset %1").arg(slot.index + 1)
-                        onClicked: backend.deletePreset(slot.index)
+                        onClicked: {
+                            backend.deletePreset(slot.index)
+                            presetPopup.hoverNote = ""
+                        }
                         // A cross.
                         draw: context => {
                             context.strokeStyle = theme.foreground
@@ -192,7 +195,11 @@ Panel {
 
                     PresetAction {
                         note: qsTr("Save current settings to slot %1").arg(slot.index + 1)
-                        onClicked: presetPopup.saveSlot(slot.index)
+                        onClicked: {
+                            presetPopup.saveSlot(slot.index)
+                            // For the note that it can be undone.
+                            presetPopup.hoverNote = ""
+                        }
                         // A floppy disk.
                         draw: context => {
                             context.strokeStyle = theme.foreground
@@ -222,7 +229,18 @@ Panel {
 
         Note {
             Layout.topMargin: 8
-            text: presetPopup.hoverNote || qsTr("1–9 loads a preset, Ctrl+1–9 saves to it")
+            objectName: "presetNote"
+            readonly property bool undo: presetPopup.hoverNote === "" && backend.undoSlot >= 0
+            text: presetPopup.hoverNote
+                  || (!undo ? qsTr("1–9 loads a preset, Ctrl+1–9 saves to it")
+                      : backend.undoIsDelete ? qsTr("Deleted preset %1. Undo: Ctrl+Z or click here").arg(backend.undoSlot + 1)
+                      : qsTr("Replaced preset %1. Undo: Ctrl+Z or click here").arg(backend.undoSlot + 1))
+            MouseArea {
+                anchors.fill: parent
+                enabled: parent.undo
+                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onClicked: backend.undoPreset()
+            }
         }
     }
 }
