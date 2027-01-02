@@ -9,7 +9,7 @@ user reads them). There is no `CLAUDE.md`; the rules are below.
 A practice metronome with tempo ramps, for one user so far, made to fit
 Omarchy. C++17, Qt 6 Quick (Material), CMake, one binary, installed to
 `~/.local`. English only. GitHub: `jhaavard/metronome`, branch `main`, tag
-`v0.1.0` (2026-12-14). v0.2.0 is prepared but not tagged (see Publishing).
+`v0.1.0` (2026-12-14). `v0.2.0` (2027-01-02) is the release.
 
 On 2026-12-15 the user said: no more features for the time being. Since then
 they have only asked for changes to the views, and to cut them down to six.
@@ -110,19 +110,17 @@ were removed (they are in git at `cc746a6`).
 - **Glass** is made safe for a white page behind it, so low-contrast themes are
   nearly opaque. The user's choice to make.
 
-## Publishing: v0.2.0 prepared
+## Publishing: v0.2.0 tagged, not on the AUR yet
 
-The user chose the name `tempo-metronome` and asked for v0.2.0 to be prepared
-(2027-01-02). Don't push, tag or publish until they say so. What is left:
+v0.2.0 was tagged on GitHub on 2027-01-02. The AUR had closed registration, so
+the user is waiting for an account. Until then the README installs from
+`packaging/aur` here; don't name the AUR there before the package is on it.
 
-1. Push `main`, tag `v0.2.0` and push the tag.
-2. In `packaging/aur`, `updpkgsums` and `makepkg --printsrcinfo > .SRCINFO`, in
-   a copy for the AUR: the checksum can't be in the release it is of.
-3. Push that to `ssh://aur@aur.archlinux.org/tempo-metronome.git` (needs an AUR
-   account with the user's SSH key).
-4. Once the package is installed, remove the copy in `~/.local`, which hides it.
-
-`~/Work/tempo-pkg` is the old draft for v0.1.0, no longer used.
+1. The files for the AUR, with the checksum and `.SRCINFO`, are ready in
+   `~/Work/tempo-pkg/tempo-metronome`. The user pushes them, to `master` at
+   `ssh://aur@aur.archlinux.org/tempo-metronome.git`.
+2. Then put `yay -S tempo-metronome` in the README.
+3. Once the package is installed, remove the copy in `~/.local`, which hides it.
 
 ## Working on it
 

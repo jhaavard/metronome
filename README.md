@@ -57,10 +57,13 @@ Your settings, the practice timer's length among them, are kept between runs, an
 
 ## Install
 
-On Arch and Omarchy, from the AUR:
+On Arch and Omarchy, build the package from its recipe here (it is not on the AUR yet):
 
 ```bash
-yay -S tempo-metronome
+sudo pacman -S --needed base-devel git
+git clone https://github.com/jhaavard/metronome.git
+cd metronome/packaging/aur
+makepkg -si
 ```
 
 The app is called Tempo in the launcher; its command is `tempo-metronome`, as Arch's `tempo` is another program.
