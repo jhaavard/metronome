@@ -1,6 +1,6 @@
 # Tempo
 
-Practice metronome with smooth tempo ramps for Omarchy.
+Practice metronome with smooth tempo ramps for Linux, made to fit Omarchy.
 
 <img src="docs/screenshot.png" alt="Tempo playing a stepwise ramp, in the Bounce view" width="380">
 
