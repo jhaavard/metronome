@@ -157,9 +157,11 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList outputs READ outputs NOTIFY outputsChanged)
     Q_PROPERTY(QString chosenOutput READ chosenOutput NOTIFY outputsChanged)
     Q_PROPERTY(int rampEnd READ rampEnd NOTIFY rampEndChanged)
-    Q_PROPERTY(int presetSlots READ presetSlots CONSTANT)
+    // The presets are a list, in the order they were added, of at most maxPresets.
+    Q_PROPERTY(int maxPresets READ maxPresets CONSTANT)
+    Q_PROPERTY(int presetCount READ presetCount NOTIFY presetsChanged)
     Q_PROPERTY(int presetRevision READ presetRevision NOTIFY presetsChanged)
-    // The slot last deleted or saved over, which undoPreset brings back, or
+    // The preset last deleted or saved over, which undoPreset brings back, or
     // -1; and whether it was deleted.
     Q_PROPERTY(int undoSlot READ undoSlot NOTIFY presetsChanged)
     Q_PROPERTY(bool undoIsDelete READ undoIsDelete NOTIFY presetsChanged)
@@ -234,10 +236,11 @@ public:
     Q_INVOKABLE void chooseOutput(const QString &id);
     // The outputs there are now, and the default among them.
     void setOutputs(const QList<Output> &outputs, const QByteArray &defaultId);
-    int presetSlots() const { return static_cast<int>(m_presets.size()); }
+    static constexpr int maxPresets() { return 9; }
+    int presetCount() const { return static_cast<int>(m_presets.size()); }
     int presetRevision() const { return m_presetRevision; }
-    int undoSlot() const { return m_undoSlot; }
-    bool undoIsDelete() const { return m_undoIsDelete; }
+    int undoSlot() const { return m_undo.isEmpty() ? -1 : m_undo.last().slot; }
+    bool undoIsDelete() const { return !m_undo.isEmpty() && m_undo.last().isDelete; }
     int configRevision() const { return m_configRevision; }
     const RampConfig &config() const { return m_config; }
     int practiceMinutes() const { return m_practiceMinutes; }
@@ -306,6 +309,7 @@ public:
     // opens on it; the tests call it without a device.
     void useOutput(const QByteArray &id, const QString &name);
     Q_INVOKABLE QVariantMap preset(int slot) const;
+    // Replaces a preset with the settings now, or adds them past the last.
     Q_INVOKABLE void savePreset(int slot);
     Q_INVOKABLE void deletePreset(int slot);
     Q_INVOKABLE void undoPreset();
@@ -384,7 +388,7 @@ private:
     void onOutputLost(int serial);
     // How long after it is rendered the sound now is heard.
     qint64 heardAfterMs() const;
-    void storePreset(int slot);
+    void storePresets();
 
     QString m_settingsFile;
     RampConfig m_config;
@@ -403,10 +407,14 @@ private:
     QString m_view;
     int m_presetRevision = 0;
     int m_configRevision = 0;
-    std::array<QVariantMap, 9> m_presets;
-    int m_undoSlot = -1;
-    bool m_undoIsDelete = false;
-    QVariantMap m_undoPreset;
+    QList<QVariantMap> m_presets;
+    // What undoPreset brings back, the latest last.
+    struct PresetUndo {
+        int slot;
+        bool isDelete;
+        QVariantMap preset;
+    };
+    QList<PresetUndo> m_undo;
 
     int m_volume = 85;
     std::unique_ptr<SpeakerVolume> m_speaker;

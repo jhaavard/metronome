@@ -1,5 +1,5 @@
 pkgname=tempo-metronome
-pkgver=0.2.0
+pkgver=0.2.1
 pkgrel=1
 pkgdesc='Practice metronome with tempo ramps, animated beat views and a practice timer, following the Omarchy theme'
 arch=('x86_64' 'aarch64')

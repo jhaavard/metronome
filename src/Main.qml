@@ -65,10 +65,6 @@ ApplicationWindow {
         backend.loadPreset(slot)
         presetPopup.close()
     }
-    function savePresetSlot(slot) {
-        backend.savePreset(slot)
-        notify(qsTr("Saved to slot %1").arg(slot + 1))
-    }
     // Opens one panel, closing any other, or closes it if it is open.
     function togglePopup(popup) {
         if (popup.opened) {
@@ -176,7 +172,7 @@ ApplicationWindow {
     Shortcut { sequence: "P"; context: Qt.ApplicationShortcut; onActivated: win.togglePopup(presetPopup) }
     Shortcut { sequence: "S"; context: Qt.ApplicationShortcut; onActivated: win.togglePopup(settingsPanel) }
     Repeater {
-        model: backend.presetSlots
+        model: backend.maxPresets
         Item {
             required property int index
             Shortcut {
@@ -189,9 +185,15 @@ ApplicationWindow {
                 sequence: "Ctrl+" + (index + 1)
                 context: Qt.ApplicationShortcut
                 enabled: presetPopup.opened
-                onActivated: win.savePresetSlot(index)
+                onActivated: presetPopup.save(index)
             }
         }
+    }
+    Shortcut {
+        sequence: "Ctrl+S"
+        context: Qt.ApplicationShortcut
+        enabled: presetPopup.opened
+        onActivated: presetPopup.save(backend.presetCount)
     }
     Shortcut {
         sequence: "Ctrl+Z"
@@ -893,7 +895,6 @@ ApplicationWindow {
     PresetsPanel {
         id: presetPopup
         onLoadSlot: slot => win.loadPresetSlot(slot)
-        onSaveSlot: slot => win.savePresetSlot(slot)
     }
 
     SettingsPanel {

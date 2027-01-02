@@ -22,7 +22,7 @@ The beats are drawn as a faded scene in the band between the tempo and the row o
 
 ## Presets
 
-P opens nine preset slots. Saving to one (its disk icon, or Ctrl+1–9) keeps the settings as they are now, and the slot shows what it holds: the tempo and the ramp. Hovering a saved slot shows a cross to delete it. If you delete a preset or save over one, Ctrl+Z (or a click on the note at the foot) brings the last one back. The slot that matches the settings now is highlighted.
+P opens the presets, a list that starts out empty and holds up to nine. Its last row (or Ctrl+S) adds the settings as they are now, and each preset shows what it holds: the tempo and the ramp. Click one, or press its number, to load it. Ctrl and its number replaces it with the settings now. Hovering a preset shows a cross to delete it; those after it move up. Ctrl+Z (or a click on the note at the foot) brings back a preset you deleted or replaced, and again the one before it. The preset that matches the settings now is highlighted.
 
 ## Shortcuts
 
@@ -45,7 +45,7 @@ P opens nine preset slots. Saving to one (its disk icon, or Ctrl+1–9) keeps th
 | Shift+C | Start the practice timer over |
 | Shift+M | Gap bars: some bars with clicks, then some without (1 and 1, 2 and 2, 4 and 4, off) |
 | V | Cycle beat visualization (Bounce, Drops, Heartbeat, Popcorn, Tunnel, Zen) |
-| P | Show or hide presets (1–9 loads a slot, Ctrl+1–9 saves to it, Ctrl+Z brings back the last one deleted or saved over, while they are open) |
+| P | Show or hide presets (while they are open, 1–9 loads one, Ctrl+S adds the settings now, Ctrl+1–9 replaces one, and Ctrl+Z brings back one deleted or replaced) |
 | G | Toggle glass background |
 | F | Toggle full screen |
 | Ctrl+← → | Move the beats on screen 5 ms earlier or later, if they look off from the clicks; kept for each audio output |

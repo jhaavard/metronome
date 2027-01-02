@@ -11,7 +11,6 @@
 #include <atomic>
 #include <cmath>
 #include <type_traits>
-#include <utility>
 
 double tempoAt(const RampConfig &c, int beatsIn, double secondsIn) {
     beatsIn = std::max(0, beatsIn);
@@ -464,14 +463,15 @@ QStringList Backend::views() const {
 
 Backend::Backend(const QString &settingsFile, QObject *parent) : QObject(parent), m_settingsFile(settingsFile) {
     auto stored = settings();
-    for (int i = 0; i < static_cast<int>(m_presets.size()); ++i) {
+    // Presets were once kept in fixed slots, so there may be gaps, which close.
+    for (int i = 0; i < maxPresets(); ++i) {
         stored->beginGroup(QStringLiteral("presets/%1").arg(i + 1));
         if (stored->value(QStringLiteral("saved"), false).toBool()) {
             QVariantMap saved{{QStringLiteral("saved"), true}};
             for (const QString &key : configKeys())
                 if (stored->contains(key))
                     saved.insert(key, stored->value(key));
-            m_presets[static_cast<size_t>(i)] = saved;
+            m_presets << saved;
         }
         stored->endGroup();
     }
@@ -935,58 +935,59 @@ void Backend::tapAt(qint64 ms) {
 }
 
 QVariantMap Backend::preset(int slot) const {
-    if (slot < 0 || slot >= static_cast<int>(m_presets.size()))
-        return {};
-    return m_presets[static_cast<size_t>(slot)];
+    return m_presets.value(slot);
 }
 
 void Backend::savePreset(int slot) {
-    if (slot < 0 || slot >= static_cast<int>(m_presets.size()))
-        return;
-
-    // Saved over another preset, that one can be brought back. Into the slot
-    // just deleted, undoing would lose the new one.
-    if (const QVariantMap before = preset(slot); before.isEmpty()) {
-        if (slot == m_undoSlot)
-            m_undoSlot = -1;
-    } else if (!presetIsCurrent(slot)) {
-        m_undoSlot = slot;
-        m_undoIsDelete = false;
-        m_undoPreset = before;
-    }
     QVariantMap saved = settingsMap();
     saved.insert(QStringLiteral("saved"), true);
-    m_presets[static_cast<size_t>(slot)] = saved;
-    storePreset(slot);
+    if (slot < 0)
+        return;
+    if (slot < presetCount()) {
+        if (presetIsCurrent(slot))
+            return;
+        m_undo.append({slot, false, m_presets[slot]});
+        m_presets[slot] = saved;
+    } else {
+        if (presetCount() >= maxPresets())
+            return;
+        m_presets << saved;
+        // Those deleted need room to come back to.
+        const auto deleted = std::count_if(m_undo.cbegin(), m_undo.cend(), [](const PresetUndo &u) { return u.isDelete; });
+        if (presetCount() + deleted > maxPresets())
+            m_undo.clear();
+    }
+    storePresets();
 }
 
+// Those after it move up.
 void Backend::deletePreset(int slot) {
-    if (slot < 0 || slot >= presetSlots() || preset(slot).isEmpty())
+    if (slot < 0 || slot >= presetCount())
         return;
-    m_undoSlot = slot;
-    m_undoIsDelete = true;
-    m_undoPreset = preset(slot);
-    m_presets[static_cast<size_t>(slot)].clear();
-    storePreset(slot);
+    m_undo.append({slot, true, m_presets.takeAt(slot)});
+    storePresets();
 }
 
-// Brings back the preset last deleted or saved over.
+// Brings back the preset last deleted or saved over, where it was; again,
+// the one before it.
 void Backend::undoPreset() {
-    if (m_undoSlot < 0)
+    if (m_undo.isEmpty())
         return;
-    const int slot = std::exchange(m_undoSlot, -1);
-    m_presets[static_cast<size_t>(slot)] = m_undoPreset;
-    storePreset(slot);
+    const PresetUndo undo = m_undo.takeLast();
+    if (undo.isDelete)
+        m_presets.insert(std::min(undo.slot, presetCount()), undo.preset);
+    else
+        m_presets[undo.slot] = undo.preset;
+    storePresets();
 }
 
-// Writes a slot as it is now, or takes it away when it is empty.
-void Backend::storePreset(int slot) {
-    const QVariantMap &saved = m_presets[static_cast<size_t>(slot)];
+// Writes the whole list, as one deleted moves the rest.
+void Backend::storePresets() {
     auto stored = settings();
-    stored->remove(QStringLiteral("presets/%1").arg(slot + 1));
-    if (!saved.isEmpty()) {
-        stored->beginGroup(QStringLiteral("presets/%1").arg(slot + 1));
-        for (auto it = saved.cbegin(); it != saved.cend(); ++it)
+    stored->remove(QStringLiteral("presets"));
+    for (int i = 0; i < presetCount(); ++i) {
+        stored->beginGroup(QStringLiteral("presets/%1").arg(i + 1));
+        for (auto it = m_presets[i].cbegin(); it != m_presets[i].cend(); ++it)
             stored->setValue(it.key(), it.value());
         stored->endGroup();
     }

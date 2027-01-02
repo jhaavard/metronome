@@ -1,5 +1,6 @@
-// Presets: nine slots, each shown by what it holds; click one to load it,
-// and save the settings now to any with its button.
+// Presets: a list of up to nine, each shown by what it holds, and under it a
+// row that adds the settings now. Click one to load it; its cross
+// deletes it, and Ctrl and its number replaces it with the settings now.
 
 import QtQuick
 import QtQuick.Controls
@@ -8,9 +9,36 @@ import Tempo
 
 Panel {
     id: presetPopup
-    // Asks the window to load or save a slot, as 1–9 and Ctrl+1–9 do.
+    // Asks the window to load a preset, as 1–9 do.
     signal loadSlot(int slot)
-    signal saveSlot(int slot)
+
+    // Replaces a preset with the settings now, or adds them past the last;
+    // but not twice.
+    function save(slot) {
+        said = ""
+        acted = true
+        if (slot >= backend.presetCount) {
+            for (let i = 0; i < backend.presetCount; ++i) {
+                if (backend.presetIsCurrent(i)) {
+                    said = qsTr("Already saved as preset %1").arg(i + 1)
+                    return
+                }
+            }
+            if (backend.presetCount >= backend.maxPresets) {
+                said = qsTr("The list is full")
+                return
+            }
+        }
+        const adds = slot >= backend.presetCount
+        backend.savePreset(slot)
+        if (adds)
+            presetList.positionViewAtEnd()
+    }
+    function remove(slot) {
+        said = ""
+        acted = true
+        backend.deletePreset(slot)
+    }
 
     function presetIsSaved(slot) {
         backend.presetRevision // qmllint disable confusing-expression-statement
@@ -20,7 +48,7 @@ Panel {
         backend.presetRevision // qmllint disable confusing-expression-statement
         const saved = backend.preset(slot)
         if (!saved.saved)
-            return qsTr("Empty")
+            return ""
         if (Number(saved.rampMode) === 0)
             return qsTr("%1 BPM").arg(saved.startBpm)
         return qsTr("%1 → %2 BPM").arg(saved.startBpm).arg(saved.endBpm)
@@ -73,15 +101,35 @@ Panel {
     }
     objectName: "presetPopup"
     property string hoverNote
+    // What came of saving, when the list does not show it.
+    property string said
+    // Just saved or deleted: the note is about that, and not what the rows
+    // have moved under the pointer, until it moves.
+    property bool acted: false
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    onClosed: hoverNote = ""
-
+    onClosed: {
+        hoverNote = ""
+        said = ""
+        acted = false
+    }
 
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
         LayoutMirroring.enabled: Style.rightToLeft
         LayoutMirroring.childrenInherit: true
+
+        HoverHandler {
+            property point last
+            onPointChanged: {
+                const position = point.scenePosition
+                if (position.x !== last.x || position.y !== last.y) {
+                    last = position
+                    presetPopup.acted = false
+                    presetPopup.said = ""
+                }
+            }
+        }
 
         SectionTitle {
             text: qsTr("Presets")
@@ -94,14 +142,64 @@ Panel {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            model: backend.presetSlots
+            model: backend.presetCount
             boundsBehavior: Flickable.StopAtBounds
             ScrollIndicator.vertical: ScrollIndicator {}
+
+            // Adds the settings now; gone when the list is full.
+            footer: Item {
+                objectName: "addPreset"
+                width: ListView.view.width
+                height: visible ? 42 * Style.textZoom : 0
+                visible: backend.presetCount < backend.maxPresets
+                Accessible.role: Accessible.Button
+                Accessible.name: addLabel.text
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.bottomMargin: 2
+                    radius: 6
+                    color: addArea.containsMouse ? Style.tint(0.04) : "transparent"
+                }
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.bottomMargin: 2
+                    anchors.leftMargin: 10
+                    anchors.rightMargin: 10
+                    spacing: 12
+                    opacity: addArea.containsMouse ? Style.inkHigh : Style.inkMid
+                    Label {
+                        text: "+"
+                        color: theme.foreground
+                        font.family: "monospace"
+                        font.pixelSize: Style.textM
+                        font.bold: true
+                    }
+                    Label {
+                        id: addLabel
+                        Layout.fillWidth: true
+                        text: qsTr("Save as preset")
+                        color: theme.foreground
+                        font.pixelSize: Style.textM
+                        elide: Text.ElideRight
+                    }
+                    Label {
+                        text: "Ctrl+S"
+                        color: theme.foreground
+                        font.pixelSize: Style.textS
+                    }
+                }
+                MouseArea {
+                    id: addArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: presetPopup.save(backend.presetCount)
+                }
+            }
 
             delegate: Item {
                 id: slot
                 required property int index
-                readonly property bool saved: presetPopup.presetIsSaved(index)
                 readonly property bool current: {
                     backend.configRevision // qmllint disable confusing-expression-statement
                     backend.presetRevision // qmllint disable confusing-expression-statement
@@ -109,15 +207,16 @@ Panel {
                 }
                 width: ListView.view.width
                 height: 42 * Style.textZoom
+                HoverHandler { id: rowHover }
                 Accessible.role: Accessible.Button
-                Accessible.name: saved ? qsTr("Load preset %1").arg(index + 1) : qsTr("Empty")
+                Accessible.name: qsTr("Load preset %1").arg(index + 1)
 
                 Rectangle {
                     anchors.fill: parent
                     anchors.bottomMargin: 2
                     radius: 6
                     color: slot.current ? Style.tint(0.07)
-                         : slotArea.containsMouse && slot.saved ? Style.tint(0.04)
+                         : slotArea.containsMouse ? Style.tint(0.04)
                          : "transparent"
                 }
 
@@ -125,7 +224,6 @@ Panel {
                     id: slotArea
                     anchors.fill: parent
                     hoverEnabled: true
-                    enabled: slot.saved
                     cursorShape: Qt.PointingHandCursor
                     onClicked: presetPopup.loadSlot(slot.index)
                 }
@@ -140,7 +238,7 @@ Panel {
                     Label {
                         text: slot.index + 1
                         color: theme.foreground
-                        opacity: slot.current ? Style.inkHigh : slot.saved ? Style.inkMid : Style.inkLow
+                        opacity: slot.current ? Style.inkHigh : Style.inkMid
                         font.family: "monospace"
                         font.pixelSize: Style.textM
                         font.bold: true
@@ -154,15 +252,14 @@ Panel {
                             Layout.fillWidth: true
                             text: presetPopup.presetBpmLabel(slot.index)
                             color: theme.foreground
-                            opacity: slot.saved ? Style.inkHigh : Style.inkLow
+                            opacity: Style.inkHigh
                             font.pixelSize: Style.textL
-                            font.weight: slot.saved ? Font.DemiBold : Font.Normal
+                            font.weight: Font.DemiBold
                             elide: Text.ElideRight
                         }
 
                         Label {
                             Layout.fillWidth: true
-                            visible: slot.saved
                             text: presetPopup.presetDetailLabel(slot.index)
                             color: theme.foreground
                             opacity: Style.inkMid
@@ -173,12 +270,9 @@ Panel {
 
                     PresetAction {
                         objectName: "deletePreset"
-                        visible: slot.saved && (slotArea.containsMouse || hovered)
+                        visible: rowHover.hovered
                         note: qsTr("Delete preset %1").arg(slot.index + 1)
-                        onClicked: {
-                            backend.deletePreset(slot.index)
-                            presetPopup.hoverNote = ""
-                        }
+                        onClicked: presetPopup.remove(slot.index)
                         // A cross.
                         draw: context => {
                             context.strokeStyle = theme.foreground
@@ -192,37 +286,6 @@ Panel {
                             context.stroke()
                         }
                     }
-
-                    PresetAction {
-                        note: qsTr("Save current settings to slot %1").arg(slot.index + 1)
-                        onClicked: {
-                            presetPopup.saveSlot(slot.index)
-                            // For the note that it can be undone.
-                            presetPopup.hoverNote = ""
-                        }
-                        // A floppy disk.
-                        draw: context => {
-                            context.strokeStyle = theme.foreground
-                            context.lineWidth = 1.5
-                            context.lineJoin = "round"
-                            context.beginPath()
-                            context.moveTo(3, 2.5)
-                            context.lineTo(12.5, 2.5)
-                            context.lineTo(15.5, 5.5)
-                            context.lineTo(15.5, 15.5)
-                            context.lineTo(2.5, 15.5)
-                            context.lineTo(2.5, 2.5)
-                            context.closePath()
-                            context.stroke()
-                            context.beginPath()
-                            context.moveTo(6, 2.5)
-                            context.lineTo(6, 6.5)
-                            context.lineTo(12, 6.5)
-                            context.lineTo(12, 2.5)
-                            context.stroke()
-                            context.strokeRect(5.5, 10.5, 7, 5)
-                        }
-                    }
                 }
             }
         }
@@ -230,9 +293,10 @@ Panel {
         Note {
             Layout.topMargin: 8
             objectName: "presetNote"
-            readonly property bool undo: presetPopup.hoverNote === "" && backend.undoSlot >= 0
-            text: presetPopup.hoverNote
-                  || (!undo ? qsTr("1–9 loads a preset, Ctrl+1–9 saves to it")
+            readonly property string hint: presetPopup.said || (presetPopup.acted ? "" : presetPopup.hoverNote)
+            readonly property bool undo: hint === "" && backend.undoSlot >= 0
+            text: hint
+                  || (!undo ? qsTr("1–9 loads a preset, Ctrl+1–9 replaces it")
                       : backend.undoIsDelete ? qsTr("Deleted preset %1. Undo: Ctrl+Z or click here").arg(backend.undoSlot + 1)
                       : qsTr("Replaced preset %1. Undo: Ctrl+Z or click here").arg(backend.undoSlot + 1))
             MouseArea {

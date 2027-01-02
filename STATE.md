@@ -9,12 +9,17 @@ user reads them). There is no `CLAUDE.md`; the rules are below.
 A practice metronome with tempo ramps, for one user so far, made to fit
 Omarchy. C++17, Qt 6 Quick (Material), CMake, one binary, installed to
 `~/.local`. English only. GitHub: `jhaavard/metronome`, branch `main`, tag
-`v0.1.0` (2026-12-14). `v0.2.0` (2027-01-02) is the release.
+`v0.1.0` (2026-12-14). `v0.2.1` (2027-01-02) is the latest version.
 
 On 2026-12-15 the user said: no more features for the time being. Since then
 they have only asked for changes to the views, and to cut them down to six.
 
 ## Latest changes
+
+2027-01-02, v0.2.1, asked for by the user: the presets are a list, empty at first,
+that grows and shrinks (at most nine). Ctrl+S or its last row adds one, Ctrl+1–9
+replaces one, a cross deletes one, and Ctrl+Z goes back several steps. Gaps in
+old settings close up.
 
 2027-01-02, for the AUR package (v0.2.0):
 
@@ -51,7 +56,7 @@ were removed (they are in git at `cc746a6`).
 - **Practice timer** (C): counts only while playing, then stops and rings a bell.
 - **Six views** (V, or the settings): Bounce, Drops, Heartbeat, Popcorn,
   Tunnel, Zen (nothing but the tempo, beats and controls).
-- **Panels:** presets (P, nine slots), settings (S), help (H), laid out as in
+- **Panels:** presets (P, a list of up to nine), settings (S), help (H), laid out as in
   the small window at every size.
 - **Look:** follows the Omarchy theme live, kept legible in every one; glass (G).
 - **Sound:** goes to the output picked in the settings (`chooseOutput`), or the
@@ -110,14 +115,15 @@ were removed (they are in git at `cc746a6`).
 - **Glass** is made safe for a white page behind it, so low-contrast themes are
   nearly opaque. The user's choice to make.
 
-## Publishing: v0.2.0 tagged, not on the AUR yet
+## Publishing: v0.2.1, not on the AUR yet
 
-v0.2.0 was tagged on GitHub on 2027-01-02. The AUR had closed registration, so
+v0.2.0 was tagged on GitHub on 2027-01-02, and v0.2.1 is to follow (the user
+pushes and tags). The AUR had closed registration, so
 the user is waiting for an account. Until then the README installs from
 `packaging/aur` here; don't name the AUR there before the package is on it.
 
-1. The files for the AUR, with the checksum and `.SRCINFO`, are ready in
-   `~/Work/tempo-pkg/tempo-metronome`. The user pushes them, to `master` at
+1. The files for the AUR, with the checksum and `.SRCINFO`, are in
+   `~/Work/tempo-pkg/tempo-metronome`, updated after each tag. The user pushes them, to `master` at
    `ssh://aur@aur.archlinux.org/tempo-metronome.git`.
 2. Then put `yay -S tempo-metronome` in the README.
 3. Once the package is installed, remove the copy in `~/.local`, which hides it.

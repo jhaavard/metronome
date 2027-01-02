@@ -524,58 +524,104 @@ private slots:
         QCOMPARE(silent, (QList<bool>{false, false, true, false, false, true, false}));
     }
 
-    void presetsAreKept() {
+    void presetsAreAListThatGrowsAndShrinks() {
+        QTemporaryDir dir;
+        const QString file = dir.filePath("presets.conf");
+        const auto tempos = [](const Backend &backend) {
+            QList<int> list;
+            for (int i = 0; i < backend.presetCount(); ++i)
+                list << backend.preset(i).value("startBpm").toInt();
+            return list;
+        };
         {
-            Backend backend(settingsFile());
-            QCOMPARE(backend.presetSlots(), 9);
-            backend.savePreset(8);
-            // Saving again replaces it.
-            backend.nudgeStartBpm(10);
-            backend.savePreset(8);
-            backend.savePreset(3);
-            backend.deletePreset(3);
-            QVERIFY(backend.preset(3).isEmpty());
+            Backend backend(file);
+            QCOMPARE(backend.presetCount(), 0);
+            for (int bpm : {60, 70, 80, 90}) {
+                backend.setStartBpm(bpm);
+                backend.savePreset(8); // past the last, it is added after it
+            }
+            QCOMPARE(tempos(backend), (QList<int>{60, 70, 80, 90}));
+            backend.deletePreset(1);
+            QCOMPARE(tempos(backend), (QList<int>{60, 80, 90}));
+            backend.setStartBpm(100);
+            backend.savePreset(0);
         }
-        Backend backend(settingsFile());
-        QCOMPARE(backend.preset(8).value("startBpm").toInt(), 90);
-        QVERIFY(!backend.preset(8).contains("name"));
-        QVERIFY(!backend.preset(3).value("saved").toBool());
+        Backend backend(file);
+        QCOMPARE(tempos(backend), (QList<int>{100, 80, 90}));
+        QVERIFY(!backend.preset(0).contains("name"));
+        // Nine at the most.
+        for (int i = 0; i < 12; ++i) {
+            backend.setStartBpm(110 + i);
+            backend.savePreset(backend.presetCount());
+        }
+        QCOMPARE(backend.presetCount(), 9);
+        QCOMPARE(backend.preset(8).value("startBpm").toInt(), 115);
     }
 
-    void aPresetDeletedOrReplacedComesBack() {
+    // Presets were kept in fixed slots up to 0.2.0.
+    void presetsInOldSlotsCloseUp() {
         QTemporaryDir dir;
         const QString file = dir.filePath("presets.conf");
         {
-            Backend backend(file);
-            QCOMPARE(backend.undoSlot(), -1);
-            backend.setStartBpm(90);
-            backend.savePreset(2);
-            QCOMPARE(backend.undoSlot(), -1); // the slot was empty
-            backend.deletePreset(2);
-            QCOMPARE(backend.undoSlot(), 2);
-            QVERIFY(backend.undoIsDelete());
-            backend.undoPreset();
-            QCOMPARE(backend.undoSlot(), -1);
-            QCOMPARE(backend.preset(2).value("startBpm").toInt(), 90);
-
-            backend.setStartBpm(100);
-            backend.savePreset(2);
-            QCOMPARE(backend.undoSlot(), 2);
-            QVERIFY(!backend.undoIsDelete());
-            backend.savePreset(2); // the same again changes nothing
-            backend.undoPreset();
-            QCOMPARE(backend.preset(2).value("startBpm").toInt(), 90);
-
-            // A new preset in the slot just emptied is not undone away.
-            backend.deletePreset(2);
-            backend.savePreset(2);
-            QCOMPARE(backend.undoSlot(), -1);
-            backend.setStartBpm(70);
-            backend.savePreset(2);
-            backend.undoPreset();
+            QSettings old(file, QSettings::IniFormat);
+            for (int slot : {2, 5, 9}) {
+                old.setValue(QString("presets/%1/saved").arg(slot), true);
+                old.setValue(QString("presets/%1/startBpm").arg(slot), 60 + slot);
+            }
         }
-        Backend again(file);
-        QCOMPARE(again.preset(2).value("startBpm").toInt(), 100);
+        {
+            Backend backend(file);
+            QCOMPARE(backend.presetCount(), 3);
+            backend.deletePreset(0);
+        }
+        Backend backend(file);
+        QCOMPARE(backend.presetCount(), 2);
+        QCOMPARE(backend.preset(0).value("startBpm").toInt(), 65);
+        QCOMPARE(backend.preset(1).value("startBpm").toInt(), 69);
+    }
+
+    void presetsDeletedOrReplacedComeBack() {
+        QTemporaryDir dir;
+        Backend backend(dir.filePath("presets.conf"));
+        const auto tempo = [&](int slot) { return backend.preset(slot).value("startBpm").toInt(); };
+        for (int bpm : {60, 70, 80}) {
+            backend.setStartBpm(bpm);
+            backend.savePreset(backend.presetCount());
+        }
+        QCOMPARE(backend.undoSlot(), -1);
+        // One replaced and two deleted come back one by one, where they were.
+        backend.setStartBpm(90);
+        backend.savePreset(1);
+        backend.savePreset(1); // the same again changes nothing
+        backend.deletePreset(0);
+        backend.deletePreset(0);
+        QCOMPARE(backend.presetCount(), 1);
+        QVERIFY(backend.undoIsDelete());
+        backend.undoPreset();
+        backend.undoPreset();
+        QCOMPARE(tempo(0), 60);
+        QCOMPARE(tempo(1), 90);
+        QVERIFY(!backend.undoIsDelete());
+        backend.undoPreset();
+        QCOMPARE(tempo(1), 70);
+        QCOMPARE(tempo(2), 80);
+        QCOMPARE(backend.undoSlot(), -1);
+
+        // One deleted comes back among those added since, while there is room.
+        backend.deletePreset(0);
+        for (int i = 0; i < 6; ++i) {
+            backend.setStartBpm(100 + i);
+            backend.savePreset(backend.presetCount());
+        }
+        QCOMPARE(backend.undoSlot(), 0);
+        backend.undoPreset();
+        QCOMPARE(backend.presetCount(), 9);
+        QCOMPARE(tempo(0), 60);
+        backend.deletePreset(0);
+        backend.setStartBpm(120);
+        backend.savePreset(8);
+        QCOMPARE(backend.presetCount(), 9);
+        QCOMPARE(backend.undoSlot(), -1);
     }
 
     void gapCycles() {
@@ -1515,22 +1561,32 @@ private slots:
         auto *presets = window->findChild<QObject *>("presetPopup");
         QTest::keyClick(window, Qt::Key_P);
         QVERIFY(presets->property("opened").toBool());
-        // The settings now are saved to slot 2, so that slot is the current one.
-        QTest::keyClick(window, Qt::Key_2, Qt::ControlModifier);
-        QVERIFY(backend.presetIsCurrent(1));
-        QVERIFY(!backend.presetIsCurrent(0));
+        // Empty at first. Ctrl+S adds the settings now, but not twice.
+        auto *list = window->findChild<QObject *>("presetList");
+        auto *note = window->findChild<QObject *>("presetNote");
+        QVERIFY(list && note);
+        QCOMPARE(list->property("count").toInt(), 0);
+        QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
+        QCOMPARE(list->property("count").toInt(), 1);
+        QVERIFY(backend.presetIsCurrent(0));
+        QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
+        QCOMPARE(backend.presetCount(), 1);
+        QCOMPARE(note->property("text").toString(), QString("Already saved as preset 1"));
         QVERIFY(presets->property("opened").toBool());
         backend.nudgeStartBpm(1);
-        QVERIFY(!backend.presetIsCurrent(1));
+        QVERIFY(!backend.presetIsCurrent(0));
+        QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
+        QCOMPARE(list->property("count").toInt(), 2);
         // Saved over, the preset comes back with Ctrl+Z, as the note says.
-        auto *note = window->findChild<QObject *>("presetNote");
-        QVERIFY(note);
-        QTest::keyClick(window, Qt::Key_2, Qt::ControlModifier);
-        QVERIFY(backend.presetIsCurrent(1));
-        QVERIFY(note->property("text").toString().startsWith("Replaced preset 2"));
+        QTest::keyClick(window, Qt::Key_1, Qt::ControlModifier);
+        QVERIFY(backend.presetIsCurrent(0));
+        QVERIFY(note->property("text").toString().startsWith("Replaced preset 1"));
         QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
-        QVERIFY(!backend.presetIsCurrent(1));
+        QVERIFY(!backend.presetIsCurrent(0));
         QCOMPARE(backend.undoSlot(), -1);
+        QMetaObject::invokeMethod(presets, "remove", Q_ARG(QVariant, 0));
+        QCOMPARE(list->property("count").toInt(), 1);
+        QVERIFY(note->property("text").toString().startsWith("Deleted preset 1"));
         QTest::keyClick(window, Qt::Key_P);
         QTRY_VERIFY(!presets->property("visible").toBool());
 
